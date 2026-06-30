@@ -1,0 +1,71 @@
+{
+  "name": "@zakkster/lite-stats-math",
+  "version": "1.0.0",
+  "description": "Single-pass avg/min/max/quantile aggregation over a RingBuffer. NaN-filtering, zero per-frame allocation.",
+  "type": "module",
+  "main": "./StatsMath.js",
+  "module": "./StatsMath.js",
+  "types": "./StatsMath.d.ts",
+  "exports": {
+    ".": {
+      "types": "./StatsMath.d.ts",
+      "node": "./StatsMath.js",
+      "import": "./StatsMath.js",
+      "default": "./StatsMath.js"
+    }
+  },
+  "files": [
+    "StatsMath.js",
+    "StatsMath.d.ts",
+    "README.md",
+    "llms.txt",
+    "LICENSE.txt"
+  ],
+  "scripts": {
+    "test": "vitest run"
+  },
+  "keywords": [
+    "stats",
+    "statistics",
+    "quantile",
+    "percentile",
+    "telemetry",
+    "zero-gc",
+    "single-pass",
+    "quickselect",
+    "lite",
+    "no-allocation",
+    "performance"
+  ],
+  "engines": {
+    "node": ">=18.0.0"
+  },
+  "peerDependencies": {
+    "@zakkster/lite-ring-buffer": "^1.0.0"
+  },
+  "peerDependenciesMeta": {
+    "@zakkster/lite-ring-buffer": {
+      "optional": true
+    }
+  },
+  "devDependencies": {
+    "vitest": "^4.0.18",
+    "@zakkster/lite-ring-buffer": "^1.0.0"
+  },
+  "license": "MIT",
+  "author": "Zahary Shinikchiev <shinikchiev@yahoo.com>",
+  "homepage": "https://github.com/PeshoVurtoleta/lite-stats-math#readme",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/PeshoVurtoleta/lite-stats-math.git"
+  },
+  "bugs": {
+    "url": "https://github.com/PeshoVurtoleta/lite-stats-math/issues",
+    "email": "shinikchiev@yahoo.com"
+  },
+  "funding": {
+    "type": "github",
+    "url": "https://github.com/sponsors/PeshoVurtoleta"
+  },
+  "sideEffects": false
+}

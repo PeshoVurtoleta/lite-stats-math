@@ -1,0 +1,51 @@
+# @zakkster/lite-stats-math
+
+> Single-pass avg/min/max/quantile aggregation over a RingBuffer. NaN-filtering, caller-owned output, zero per-frame allocation.
+
+## Summary
+
+`@zakkster/lite-stats-math` is a zero-dependency ESM micro-library that computes telemetry statistics (mean, min, max, percentiles) over a sliding window without allocating during steady-state operation. It pairs with `@zakkster/lite-ring-buffer` but only requires the `copyTo(dst, dstOffset) → number` contract — any equivalent buffer works.
+
+## Core API
+
+```js
+import { RingBuffer } from '@zakkster/lite-ring-buffer';
+import { StatsMath }   from '@zakkster/lite-stats-math';
+
+const rb    = new RingBuffer(1024);
+const stats = new StatsMath(rb.capacity);
+const out   = { avg: 0, min: 0, max: 0, p01: 0, p99: 0 }; // reuse forever
+
+rb.push(16.7);
+stats.compute(rb, out);
+// out.avg, out.min, out.max, out.p01, out.p99 are written in-place.
+
+// Single-quantile mode
+stats.quantile(rb, 0.5, out, 'p50');
+```
+
+## Concepts
+
+- **Single-pass NaN-filtering compaction.** The hot loop reads samples from the scratchpad; if a value is NaN (`v !== v`) it is skipped, otherwise it is written back to the next compact slot AND accumulated into sum/min/max in the same iteration. Result: `count` finite samples in `scratchpad[0..count-1]` plus avg/min/max — one pass.
+- **Caller-owned output object.** `out` is passed in and mutated in-place. `compute` writes five fields; `quantile` writes one field at the caller-specified key. No object literal returned, no allocation.
+- **Quantile selection.** For n ≤ 8: insertion sort (faster than quickselect for tiny n; leaves the array sorted as a side benefit). For n > 8: quickselect with median-of-three pivot — the pivot strategy guarantees average-case O(n) even on already-sorted or reverse-sorted input.
+- **Nearest-rank quantile.** `idx = round((n - 1) * p)`. Stable for n ≥ 100; collapses to min/max for tiny n.
+
+## Constraints
+
+- ESM only.
+- Scratchpad capacity is fixed at construction; size it to `ringBuffer.capacity`.
+- Empty or all-NaN window → all output fields are zeroed.
+- ±Infinity passes through min/max unchanged.
+- Quantile `p` is clamped to [0, 1] — never throws.
+- After `destroy()` the instance is unusable.
+
+## Performance
+
+- `compute` and `quantile` allocate nothing on a steady-state call.
+- Verified sub-MB heap growth across 1000 `compute` calls under `--expose-gc`.
+- Quickselect protected against O(n²) on sorted/reverse-sorted input via median-of-three.
+
+## License
+
+MIT

@@ -1,0 +1,176 @@
+# lite-stats-math -- ROADMAP
+
+Created 2026-12-04 (from the LiteUtils main session, on the maintainer's request) to hold the quickselect item
+below. Not shipped (package.json `files` is an explicit list without it). Current release: 1.0.1 (HEAD 23cddb4).
+
+## 1. Quickselect: fix the O(n^2) duplicate case (next patch, 1.0.2)
+
+### Defect (deterministic, in 1.0.1)
+StatsMath.js:152-172 `_partition` is a Lomuto partition with `arr[j] <= pivot`. On a window where many samples
+equal the pivot, every equal element goes left, the pivot lands at `right`, and each pass removes ONE element:
+O(n^2). Telemetry windows hit this often: vsync-locked frame times, quantized sensors, idle counters, a constant
+reading. Measured: a constant window of n = 4096 costs ~7.2 ms per compute() quantile pair, vs ~10 us for a
+duplicate-safe partition (table below). Median-of-three (lines 153-156) protects sorted input only, not duplicates.
+
+### Candidates measured (2026-12-04, PRELIMINARY: one host, quiet-lock QUIET)
+Provenance: Apple M4 Pro, node v26.8.2, load1 1.56-1.61 (baseline 1.34), quiet-lock run, K = 9 interleaved rounds
+(order reversed on odd rounds), median ns per op + IQR; one op = copy the window into a Float32Array scratchpad,
+select the p01 index, then the p99 index (what compute() does). Oracle first: every candidate matched the
+sorted-copy answer on all 6 datasets at both sizes, else the run was void. A/A twin: NEW2 is a byte-identical
+copy of NEW and reads within IQR of NEW in every row. Scripts + raw logs: .handoff/research/quickselect/
+(bench2.mjs, RESULTS-4way.txt; bench.mjs / RESULTS-3way.txt = the first run without HOARE).
+- OLD = 1.0.1 (Lomuto `<=` + median-of-three).
+- NEW = the maintainer's proposal (median-of-three + 3-way Dutch National Flag partition, returns the pivot when
+  k lands in the equal band).
+- HOARE = median-of-three + Hoare partition whose scans STOP on elements equal to the pivot (`while (a[i] < p)`
+  / `while (a[j] > p)`, swap, i++ / j--); recurse into [left, j] or [i, right]; k strictly between -> arr[k].
+
+n = 4096, ns per op (OLD / NEW / HOARE), speedup vs OLD:
+| dataset   | OLD       | NEW     | HOARE  | NEW vs OLD | HOARE vs OLD |
+|-----------|-----------|---------|--------|------------|--------------|
+| uniform   | 14,153    | 21,104  | 11,165 | 0.67x      | 1.27x        |
+| sorted    | 10,824    | 91,996  | 8,360  | 0.12x      | 1.29x        |
+| reverse   | 19,342    | 158,163 | 9,214  | 0.12x      | 2.10x        |
+| constant  | 7,214,192 | 6,258   | 10,258 | 1153x      | 703x         |
+| levels16  | 52,342    | 17,904  | 14,061 | 2.92x      | 3.72x        |
+| frametime | 14,147    | 16,065  | 10,122 | 0.88x      | 1.40x        |
+(levels16 = 16 distinct values; frametime = 16.67 +- 0.5 ms rounded to 0.01. n = 1024 shows the same ordering:
+NEW 0.71x / 0.21x / 0.23x on uniform / sorted / reverse; HOARE 1.26x / 1.26x / 2.08x; RESULTS-4way.txt.)
+
+### Reading
+- NEW fixes the duplicate defect (O(n) on constant windows) but is SLOWER than 1.0.1 on distinct data (0.67x
+  uniform, 0.88x frametime) and much slower on sorted / reverse windows (0.12x at n = 4096, and superlinear:
+  ~7x time for 4x n). Likely cause (not proven): the `v > pivot` swaps to `gt` reverse the upper part, so the
+  next median-of-three sees a poor sample. A monotone window (a ramp, a warming-up metric) is realistic here.
+- HOARE fixes the duplicate defect (linear on constant: 2.8 us at 1024, 10.3 us at 4096) AND beats 1.0.1 on
+  every dataset. NEW is ~1.6x faster than HOARE only on the all-constant window, where both are already
+  ~700-1150x faster than 1.0.1.
+- Round-2 lead: a Hoare partition; NEW measured and declined (sorted / reverse regression). Superseded by
+  round 3 below.
+
+### Round 3 (2026-12-04): the maintainer's Hoare proposal (proposal 2) and the inlining question
+Proposal 2 = `_quickSelect` loop `if (k <= j) right = j; else left = j + 1;` over a separate `_partition` method:
+median-of-three, then a sentinel-guarded Hoare loop (`do { i++ } while (a[i] < p); do { j-- } while (a[j] > p);
+if (i >= j) return j; swap`) starting at i = left, j = right. The median-of-three leaves a[left] <= p <= a[right],
+so both scans stop inside the range without bounds checks, and the returned j satisfies left <= j < right (both
+sides strictly shrink; constant windows split in the middle, O(n)).
+Same provenance as round 2 (M4 Pro, node v26.8.2, quiet-lock QUIET load1 1.87-1.95, K = 9 interleaved, median).
+Oracle: 6 datasets x k in {p01, p99, 0, n-1, n/2}, plus n = 2..40 x 50 random 4-level arrays x EVERY k: all 5
+candidates exact. Scripts + logs: .handoff/research/quickselect/bench3.mjs, RESULTS-round3.txt.
+METHOD = proposal 2 as written (class, this._partition call); METHOD2 = identical copy (A/A); INLINE = the same
+logic hand-inlined; HOARE1 = round 2's HOARE.
+
+n = 4096, ns per op:
+| dataset   | OLD       | HOARE1 | METHOD | METHOD2 (A/A) | INLINE | OLD / METHOD | METHOD / INLINE |
+|-----------|-----------|--------|--------|---------------|--------|--------------|-----------------|
+| uniform   | 12,363    | 9,655  | 9,150  | 9,206         | 9,129  | 1.35x        | 1.00x           |
+| sorted    | 11,187    | 8,900  | 9,971  | 9,813         | 9,935  | 1.12x        | 1.00x           |
+| reverse   | 20,520    | 9,469  | 9,868  | 9,816         | 9,764  | 2.08x        | 1.01x           |
+| constant  | 7,438,142 | 11,942 | 9,350  | 9,525         | 9,308  | 796x         | 1.00x           |
+| levels16  | 51,610    | 11,395 | 10,911 | 10,940        | 11,135 | 4.73x        | 0.98x           |
+| frametime | 18,547    | 13,234 | 12,835 | 12,867        | 12,809 | 1.44x        | 1.00x           |
+(n = 1024: OLD / METHOD 1.14x-187x; METHOD / INLINE 0.99x-1.05x.)
+- Proposal 2 beats 1.0.1 on every dataset and ties HOARE1 (within ~10% either way: ~11% slower on sorted,
+  ~22% faster on constant). It is the simpler code (no equal-band exit), so it is the pick.
+- Inlining `_partition` by hand buys nothing: METHOD / INLINE = 0.98x-1.05x, inside the A/A spread. Reason,
+  from `node --trace-turbo-inlining` (inlining-trace.txt): TurboFan inlines `_partition` (bytecode size 217)
+  into `_quickSelect` on its own ("Inlining ... _partition into ... _quickSelect"); the call is gone in the
+  optimized code. Keep the two-method shape (readable, testable). This holds while `_partition` stays small
+  and monomorphic: a much larger body (over TurboFan's inlining budget) or several receiver shapes could stop it.
+- Why not sort (bench4.mjs, RESULTS-sort-vs-select.txt, uniform data): Float32Array.prototype.sort() + two reads
+  costs 4.8x (n = 64), 5.6x (1024), 9.1x (4096), 5.8x (65536) the time of two Hoare selects.
+- Decision lead (maintainer's call): adopt proposal 2 verbatim.
+
+### Round 4 (2026-12-04, PRELIMINARY host): ninther, Bentley-McIlroy, median of medians, Floyd-Rivest
+Maintainer question 2026-12-04: can Tukey's ninther, Bentley-McIlroy, median of medians or Kiwiel's Floyd-Rivest
+refinements improve stats-math? Script: .handoff/research/quickselect/bench5.mjs (columns OLD, P2,
+P2B A/A, NINTHER, BM, FR, FRT, SHARED, SHAREDFR, INTRO, MOM, SLOW must-fail control; datasets of rounds 2-3 + m3killer
+= McIlroy's antiqsort adversary against P2; oracle first; n = 1024 / 4096 / 65536). Expectations (NOMINAL, from
+expected-comparison counts, not measured): compute() selects p01 / p99, not the median. For an extreme quantile even a
+perfect median pivot costs ~2n comparisons vs ~2.1n for a random one, so ninther / median-of-medians pivots can save
+at most ~5%; Floyd-Rivest (pivot sampled near k) costs ~n + min(k, n - k) = ~1.01n per extreme select, up to ~2x
+fewer comparisons; a shared first partition for the pair is ~3n vs ~4n. Bentley-McIlroy only pays on duplicate-heavy
+windows. Kiwiel (arXiv cs/0204033, cs/0401003, cs/0312055): plain bipartitioning can do poorly inside Select with
+equal keys; ternary / quintary partitions fix it -> FRT column. Median of medians as the primary method: expected
+several times slower; as an introselect fallback only (item 7).
+Column notes: FR = Floyd-Rivest SELECT (sample recursion when the range > 600, two-way partition whose scans stop on
+equal keys); FRT = the same sampling + a bounds-checked Bentley-McIlroy ternary partition (Kiwiel's range-check-free
+ternary NOT reproduced); SHARED = P2 partitions until one j separates the two targets, then P2 on each side;
+SHAREDFR = that split + FR on each side; INTRO = P2 with a 2 * bitlen(n) partition budget, then median-of-medians
+pivots; MOM = pure BFPRT (groups of 5).
+
+Run: quiet-lock run (host PRELIMINARY: load1 2.65-2.79, baseline 1.34; the ia-140-s12 burst session was starting,
+no other timed run), Apple M4 Pro, node v26.8.2, K = 9 interleaved rounds, median ns per op (copy + p01 + p99).
+Self-checks: oracle OK at every n (7 datasets x 6 k pairs x every column, small n 2..40 x every k1 <= k2); SLOW
+must-fail control 1.94x-3.48x at every n and dataset (all pass the 1.5x rule); A/A P2B / P2 within 0.96-1.04 at
+n = 1024 / 4096, but 0.75-1.33 on uniform / levels16 at n = 65536 (those two n = 65536 rows are NOISY).
+Raw log: .handoff/research/quickselect/RESULTS-round4.txt.
+
+n = 4096, P2 / column (> 1 = faster than proposal 2; P2 itself in ns per op):
+| dataset   | P2 ns     | NINTHER | BM    | MOM   | INTRO | FR    | FRT   | SHARED | SHAREDFR |
+|-----------|-----------|---------|-------|-------|-------|-------|-------|--------|----------|
+| uniform   | 8,629     | 0.81x   | 0.61x | 0.09x | 0.80x | 1.80x | 0.98x | 1.90x  | 1.55x    |
+| sorted    | 6,487     | 1.02x   | 0.60x | 0.10x | 0.63x | 2.44x | 1.16x | 1.30x  | 2.18x    |
+| reverse   | 6,939     | 0.97x   | 0.63x | 0.10x | 0.66x | 1.65x | 0.38x | 1.33x  | 2.02x    |
+| constant  | 7,817     | 1.00x   | 1.07x | 0.19x | 0.79x | 0.69x | 0.99x | 1.41x  | 1.02x    |
+| levels16  | 11,093    | 1.06x   | 0.59x | 0.13x | 0.80x | 1.83x | 1.32x | 1.46x  | 1.67x    |
+| frametime | 8,932     | 0.92x   | 0.68x | 0.10x | 0.85x | 1.79x | 1.02x | 1.14x  | 1.30x    |
+| m3killer  | 1,197,479 | 136.7x  | 0.52x | 15.3x | 15.2x | 340x  | 178x  | 42.2x  | 47.0x    |
+n = 1024: the same ordering (FR 1.14x-2.24x except constant 0.70x; SHARED 1.29x-1.63x; NINTHER 0.75x-0.98x; BM
+0.60x-1.03x; MOM 0.11x-0.18x). n = 65536 (quiet rows only): FR 1.31x-4.11x, SHAREDFR 1.10x-2.52x, SHARED 0.83x-1.41x.
+m3killer: the adversary drove P2's pair op to 1026 comparisons per element at n = 4096 (258 at 1024): quadratic,
+1.2 ms per op vs 8.6 us on uniform. It is built against P2's median-of-three, so any other pivot rule escapes it;
+the column shows P2 is attackable, not that the others are safe (FR's deterministic sample can be attacked too).
+
+Reading:
+- Ninther: no gain (0.75x-1.06x), as expected for extreme quantiles. Declined.
+- Bentley-McIlroy: 0.6x on every dataset except all-constant (1.03x-1.14x). Declined.
+- Median of medians as the method: 5-11x slower. Declined. As an introselect fallback: it bounds the killer (1.2 ms
+  -> 79 us at 4096), but this INTRO costs 10-37% on normal data (more than "one counter": the 2 * bitlen(n) budget
+  or the extra call layer; not diagnosed). Item 7 stays open with a different budget design.
+- Floyd-Rivest: the real win, 1.65x-2.44x at n = 4096 on every dataset except all-constant (0.69x, still linear at
+  11 us), bigger at n = 65536. Kiwiel's equal-key point did not show here: FR's stop-on-equal scans handle levels16 /
+  frametime well, and the bounds-checked ternary (FRT) loses on reverse (0.38x).
+- SHARED (one shared first partition, then P2 on each side): 1.14x-1.90x at n <= 4096, tiny diff from proposal 2,
+  rough B/op lane 0.2. Loses at n = 65536 (0.83x-0.88x).
+- ALLOCATION NOT CLEARED: the rough heapUsed lane read P2 1.7, SHARED 0.2, but FR 65-194, FRT 64-194, SHAREDFR
+  32-160, BM 34, INTRO 16-32, MOM 139-671 B per op. Possible causes: boxed doubles in FR's sampling step
+  (Math.log / exp / sqrt), tier-up garbage, recursion frames. Not diagnosed. Under the zero-GC law, FR / SHAREDFR
+  cannot be adopted until a proper GC-count lane (lite-gc-profiler or --trace-gc over 1e5+ ops after warm-up)
+  shows zero.
+- Decision lead (maintainer's call): ship proposal 2 now (1.0.2 unit plan below, unchanged). A follow-up minor
+  (round 5, research): FR or SHAREDFR with (a) a zero-GC proof, (b) a quiet `run --strict` A/B, (c) an
+  all-constant regression check (0.69x), (d) a decision on the worst-case bound (item 7). SHARED is the cheap
+  fallback if FR fails (a).
+
+### Unit plan (one coder batch + review; the suite pipeline applies)
+1. FREEZE the before build: `git show 23cddb4:StatsMath.js` -> .handoff/frozen/StatsMath-23cddb4.js (+ sha).
+2. Replace `_partition` / `_quickSelect` (StatsMath.js:141-172) with proposal 2 (round 3); keep the precondition
+   comment (no NaN after compaction; left <= k <= right) and the median-of-three. Zero allocation unchanged.
+   Do not hand-inline `_partition` (round 3: no gain; TurboFan inlines it).
+3. Deterministic gate that FAILS on 23cddb4: count element reads during `_quickSelect` on a constant window
+   (plain Array behind a Proxy counting `get` on index keys; n = 4096): HOARE ~ a few x n, OLD ~ n^2 / 2. Assert
+   reads < 20 * n; revert check against the frozen build must go red. Same gate on sorted, reverse, levels16.
+   Add the post-condition row: for random small arrays (n = 2..40, every k), `_partition` returns j with
+   left <= j < right, arr[left..j] <= pivot and arr[j+1..right] >= pivot.
+4. Oracle rows: p01 / p50 / p99 vs a sorted copy on uniform, sorted, reverse, constant, levels16, frametime,
+   +-Infinity, -0 / 0 mixes, n = 9 (first quickselect size) and n = 8 (insertion-sort edge).
+5. Parity: every existing quantile test unchanged; CHANGELOG [Unreleased] "Fixed: quantile O(n^2) on windows
+   with many equal samples"; README / llms.txt claims checked by a sweeper.
+6. DROPPED (2026-12-04): running the p99 select on [idx01, count-1] trims only ~1% of the range (expected gain
+   ~1%, nominal). Replaced by the round-4 candidates below (shared first partition, Floyd-Rivest).
+7. Worst-case guard (introselect), OPEN after round 4: proposal 2 is O(n^2) on inputs built against
+   median-of-three (round 4 m3killer: 1026 comparisons per element, 1.2 ms per op at n = 4096). A median-of-medians
+   fallback bounds it (79 us), but the round-4 INTRO (2 * bitlen(n) partition budget) cost 10-37% on normal data.
+   Next try: a size-based trigger (fall back only when a partition keeps > 7/8 of its range, or after the range
+   failed to halve 2-3 times in a row) and re-measure; ship only if the normal-path cost is within A/A noise. Not
+   part of the 1.0.2 fix.
+8. Speed numbers enter README / CHANGELOG only from a quiet-lock `run --strict` A/B of THIS cycle (interleaved,
+   K rounds, must-fail SLOW control); otherwise worded "expected".
+
+## 2. Suite-law gaps seen while reading (not in scope of item 1; each needs its own decision)
+- Tests run on vitest (package.json devDependencies, `"test": "vitest run"`); suite law is `node:test` only.
+- StatsMath.test.js:127-135 gates a timing claim with a fixed threshold (`elapsed < 50` ms) inside the
+  deterministic suite: a STATISTICAL claim in the wrong tier. Item 1's read-count gate can replace it.
+- No torture harness (test/torture.mjs with lite-leak + lite-gc-profiler) and no CHANGELOG.md in the tree.
+- No .gitignore: .handoff/ (holding the research above) shows as untracked; add `/.handoff/`.

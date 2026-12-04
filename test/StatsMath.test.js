@@ -1,5 +1,5 @@
 import { describe, it, expect, beforeEach } from 'vitest';
-import { StatsMath } from './StatsMath.js';
+import { StatsMath } from '../StatsMath.js';
 
 /**
  * Minimal RingBuffer test double — implements the exact contract StatsMath

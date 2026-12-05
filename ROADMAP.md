@@ -143,6 +143,81 @@ Reading:
   all-constant regression check (0.69x), (d) a decision on the worst-case bound (item 7). SHARED is the cheap
   fallback if FR fails (a).
 
+### Data-quality correction (2026-12-04, applies to rounds 2-5)
+Every benchmark script of rounds 2-5 draws its "random" data from the float-multiply LCG
+`seed = (seed * 1103515245 + 12345) >>> 0` (no Math.imul). The product exceeds 2^53, so low bits are lost. The
+independent round-5 review measured cycle lengths of 419 and 6063 for the seeds it checked (12345, the seed of
+rounds 3-4, gives 6063) and found the low 3 bits never set. Consequences: at n <= 4096 a "uniform" window is one
+stretch of that cycle (distinct values, fine for these rows); at n = 65536 the data repeats (at most a few
+thousand distinct values), so every n = 65536 "uniform" / "levels16" / "frametime" timing in rounds 4 and 5 ran on
+periodic input. Read counts at 65536 match a true uniform (reviewer's xorshift probe: P2 6.14 vs 6.28, FR_GUARD 2.67
+vs 2.65 reads per element); the timings on a true uniform are UNVERIFIED. Every future bench uses an integer PRNG
+(Math.imul LCG or xorshift) and records its seed.
+
+### Round 5 (2026-12-04, neon / Antigravity; independent Opus review: NOT SUPPORTED as recommended)
+Drop: .handoff/research/neon/ (INTAKE.md pre-registration sha 7ed8f64b logged 05:27Z before the first run 06:25Z;
+INTAKE-ADDENDUM-1.md; REPORT.md; scripts, drivers, logs/<batch>/manifest.txt). Review (saved verbatim):
+.handoff/research/neon-review/REVIEW-OPUS-R5.md + probes/. Provenance: Apple M4 Pro, node v26.8.2 only, quiet-lock;
+batches QUIET at START only (pair batch load1 1.66, split batch 2.24, baseline 1.34); several later logs ran at
+load1 2.35-2.79 (NOISY); K = 11 interleaved rounds, median ns per op; A/A twin 0.965-1.053; SLOW control 1.95-2.21.
+All numbers below are REPORTED tier. Every script sha in every manifest matches the file (reviewer CONFIRMED).
+Candidates: P2 (proposal 2), SHARED / SHARED_G (shared first partition, +guard), FR_VOID / FR_HYB / FR_HYBEQ
+(void-returning Floyd-Rivest, + P2 finisher for ranges <= 600, + post-partition equal-band shrink), FR_GUARD
+(FR_HYBEQ + 8n work budget -> cold void 3-way-DNF median-of-medians), SHAREDFR, P2_WORK / P2_STALL (guards on P2),
+BFPRT_VOID, FR_SPLIT / FR_SPAIR (round-5 addendum: FR body split out; pair version uses SHARED_G at n <= 600).
+
+n = 4096, pair (p01 + p99), P2 / column (> 1 = faster than P2):
+| dataset     | P2 ns     | SHARED | SHARED_G | FR_HYBEQ | FR_GUARD | SHAREDFR | P2_WORK |
+|-------------|-----------|--------|----------|----------|----------|----------|---------|
+| uniform     | 11,580    | 2.01x  | 2.03x    | 2.26x    | 2.24x    | 1.73x    | 0.97x   |
+| sorted      | 6,710     | 0.86x  | 0.85x    | 2.37x    | 2.26x    | 1.64x    | 0.66x   |
+| reverse     | 6,886     | 1.29x  | 1.11x    | 1.54x    | 1.52x    | 1.91x    | 0.99x   |
+| constant    | 7,342     | 1.24x  | 1.15x    | 1.03x    | 1.03x    | 1.27x    | 0.92x   |
+| nearlyConst | 8,221     | 1.28x  | 1.18x    | 0.69x    | 0.70x    | 1.01x    | 0.95x   |
+| levels16    | 10,936    | 1.41x  | 1.33x    | 1.86x    | 1.82x    | 1.66x    | 0.96x   |
+| frametime   | 8,702     | 1.11x  | 1.07x    | 1.55x    | 1.55x    | 1.33x    | 0.95x   |
+| m3killer    | 1,154,194 | 38.6x  | 12.1x    | 338x     | 321x     | 43.6x    | 22.1x   |
+(nearlyConst = 99.5% one value + 0.5% spikes on both sides. Cells sampled by the reviewer matched the logs.)
+Small windows, FR_GUARD vs P2: n = 64 0.74x-0.91x, n = 512 0.66x-0.87x. FR_SPAIR: n = 64 0.98x-1.22x, n = 512
+1.19x-1.57x, but ~10-12% behind FR_GUARD at n = 1024-4096; its nearlyConst at n >= 1024 was never measured.
+n = 65536 (periodic input, see correction): FR_GUARD 8.78x uniform, 4.10x levels16, 3.32x frametime, 0.84x
+nearlyConst. End-to-end compute() at 4096: FR_GUARD 1.70x uniform, 0.75x nearlyConst.
+
+Facts that hold (reviewer CONFIRMED):
+- ZERO-GC MECHANISM FOUND. Round 4's 65-194 B per op on FR was HeapNumber boxing: a function that is not inlined and
+  returns a fractional double allocates a 16-byte HeapNumber per return. Controls: FR_RET (returns a[k]) reads
+  64.0 B/op on fractional input and 0.0000-0.0328 B/op on integer input, same code (the reviewer's integer control);
+  FR_RET and FR_VOID differ only by `return a[k];`. Void-returning selectors (caller reads arr[k]) read 0.0000-0.05
+  B/op in alloc-per-op (--max 0.1 PASS) at n = 1024 / 4096, also on m3killer / frkiller. allocation-diff --zero
+  (v3, warmed) reads ZERO for P2, FR_SPLIT, FR_SPLIT on frkiller, SHARED_G and compute() with FR_SPAIR. NOT proven:
+  allocation-diff ZERO for FR_GUARD itself (v1 / v2 read NONZERO, P2 too, likely a harness artifact; v3 not run on
+  it); node 22 / 24 (only v26.8.2 ran).
+- The 8n work budget + cold void 3-way-DNF median-of-medians is worst-case linear with duplicates. On FR its
+  normal-path median cost is ~+0.5% vs FR_HYBEQ (sorted at 4096: +4.7%). An antiqsort built against FR_GUARD itself
+  (reviewer) drives it to 20.35 / 29.27 / 31.55 / 35.04 reads per element at n = 1024 / 4096 / 16384 / 65536:
+  bounded, ~11x typical work, 2.7x worse than the drop's frkiller showed. On P2 the same guard costs too much
+  (P2_WORK sorted 0.66x at 4096).
+- The equal-band shrink fixes all-constant (5.11 vs P2 7.80 reads per element; 0.99x-1.31x).
+- `if (min === max)` in compute() (min / max are already computed): 3.03x-3.05x on all-constant windows, 1.00x
+  elsewhere (measured at NOISY-grade load).
+- FR_GUARD is correct: drop oracle + reviewer's exhaustive-k run (43,449 selects, n = 601..2500, 0 mismatches).
+Claims that do NOT hold:
+- "Adopt FR_GUARD": fails the drop's own pre-registered criterion 3 (no material regression at n = 64 / 512 or on
+  constant / nearlyConst) and criterion 1 (no allocation-diff ZERO on FR_GUARD). Under the matrix as written the
+  outcome is "keep P2".
+- "0 / 2,000 false triggers on random inputs": the seeds give ~420-430 distinct arrays, mostly rotations of one
+  period-419 sequence (correction above).
+- "branch prediction" as the cause of the >2x speedup: no counter data; fewer reads alone explain 1.6x at 4096.
+- Guard cost "0.0%-1.5%": sorted at 4096 is +4.7%. Proposed gate `reads/N < 30` sits below the fallback's own
+  cost (BFPRT 30.7-35.0, own-adversary 29.3-35.0): it would fail on legitimate fallback paths.
+- Oracle: compares with `!==`, so -0 / +0 has no teeth (P2 and FR_GUARD return the other-signed zero on ~350 of
+  700 k values; cosmetic, not a regression).
+- Decision lead (maintainer's call): 1.0.2 = proposal 2 as planned. A Floyd-Rivest minor needs a pre-registered
+  round 6: integer PRNG; a fix for nearlyConst and n <= 512 measured on the exact shipping candidate;
+  allocation-diff v3 ZERO on that candidate; node 22 / 24 / 26; an antiqsort built against that candidate; a
+  release-time statistical gate for any speed claim. Independent of FR: the void-return rule (P2 already reads 0
+  B/op because it is inlined) and the `min === max` shortcut.
+
 ### Unit plan (one coder batch + review; the suite pipeline applies)
 1. FREEZE the before build: `git show 23cddb4:StatsMath.js` -> .handoff/frozen/StatsMath-23cddb4.js (+ sha).
 2. Replace `_partition` / `_quickSelect` (StatsMath.js:141-172) with proposal 2 (round 3); keep the precondition
@@ -159,18 +234,28 @@ Reading:
    with many equal samples"; README / llms.txt claims checked by a sweeper.
 6. DROPPED (2026-12-04): running the p99 select on [idx01, count-1] trims only ~1% of the range (expected gain
    ~1%, nominal). Replaced by the round-4 candidates below (shared first partition, Floyd-Rivest).
-7. Worst-case guard (introselect), OPEN after round 4: proposal 2 is O(n^2) on inputs built against
-   median-of-three (round 4 m3killer: 1026 comparisons per element, 1.2 ms per op at n = 4096). A median-of-medians
-   fallback bounds it (79 us), but the round-4 INTRO (2 * bitlen(n) partition budget) cost 10-37% on normal data.
-   Next try: a size-based trigger (fall back only when a partition keeps > 7/8 of its range, or after the range
-   failed to halve 2-3 times in a row) and re-measure; ship only if the normal-path cost is within A/A noise. Not
-   part of the 1.0.2 fix.
+7. Worst-case guard (introselect), OPEN after round 5: proposal 2 is O(n^2) on inputs built against
+   median-of-three (m3killer: ~1019-1026 reads / comparisons per element, 1.15-1.2 ms per op at n = 4096). Round 4's
+   INTRO cost 10-37%; round 5's guards on P2 cost up to 34% (P2_WORK / P2_STALL sorted 0.66x / 0.65x at 4096). The
+   guard design that holds (round 5): 8n work budget -> cold, void, 3-way-DNF median-of-medians; cheap on the FR
+   path only. Not part of the 1.0.2 fix: 1.0.2 ships P2 unguarded unless the maintainer rules otherwise.
 8. Speed numbers enter README / CHANGELOG only from a quiet-lock `run --strict` A/B of THIS cycle (interleaved,
-   K rounds, must-fail SLOW control); otherwise worded "expected".
+   K rounds, must-fail SLOW control, integer PRNG); otherwise worded "expected".
+9. Benchmark + README (maintainer request 2026-12-04): a small `bench/` script (not in `files[]`) that reuses the
+   research candidates and controls (oracle first, A/A twin, must-fail SLOW lane, integer PRNG); a README benchmark
+   section that shows EVERY candidate with its losses, facts and numbers only, led by the zero-GC result (0 B/op for
+   the shipped code plus the 64 B/op boxing control that proves the gate bites). The zero-GC headline is gated by a
+   deterministic allocation test in the repo and describes only shipped code. README numbers come only from this
+   cycle's quiet `run --strict` of that bench, with provenance (date, host, load, node, run count), REPORTED tier.
+   RULED (maintainer, 2026-12-04): bundle with the 1.0.2 proposal-2 fix. Scheduling (maintainer, 2026-12-04): after
+   the weekly usage reset on Saturday 2026-12-05, LiteUtils 1.4.0 development has the highest priority; this 1.0.2
+   unit waits behind it.
 
 ## 2. Suite-law gaps seen while reading (not in scope of item 1; each needs its own decision)
 - Tests run on vitest (package.json devDependencies, `"test": "vitest run"`); suite law is `node:test` only.
 - StatsMath.test.js:127-135 gates a timing claim with a fixed threshold (`elapsed < 50` ms) inside the
   deterministic suite: a STATISTICAL claim in the wrong tier. Item 1's read-count gate can replace it.
 - No torture harness (test/torture.mjs with lite-leak + lite-gc-profiler) and no CHANGELOG.md in the tree.
-- No .gitignore: .handoff/ (holding the research above) shows as untracked; add `/.handoff/`.
+- .gitignore with `/.handoff/`: DONE (c21269e).
+- StatsMath.js has non-ASCII characters on lines 5, 11, 29, 85, 93, 121 and 151 (suite law: ASCII-only source;
+  found by the round-5 review). Fix in the same unit that touches the file.

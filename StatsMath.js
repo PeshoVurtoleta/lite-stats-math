@@ -2,13 +2,13 @@
  * @zakkster/lite-stats-math
  *
  * Zero-GC statistical aggregation for telemetry windows.
- * All results write into a caller-provided `out` object — no per-frame
+ * All results write into a caller-provided `out` object -- no per-frame
  * allocation, no return-value churn.
  *
  * Contract:
  *  - Input samples MAY contain NaN; NaN values are silently filtered out
  *    (compacted in-place on the scratchpad) so a single bad reading does
- *    not poison the window. ±Infinity passes through and will appear
+ *    not poison the window. +-Infinity passes through and will appear
  *    in min/max as expected.
  *  - On an empty (or all-NaN) window, all output fields are zeroed.
  *  - Quantiles use the nearest-rank method with rounding:
@@ -26,7 +26,7 @@
  *   for (;;) {
  *     rb.push(sample());
  *     stats.compute(rb, out);
- *     // out.avg, out.min, ... are all up to date — zero allocation.
+ *     // out.avg, out.min, ... are all up to date -- zero allocation.
  *   }
  */
 export class StatsMath {
@@ -82,15 +82,19 @@ export class StatsMath {
         out.min = min;
         out.max = max;
 
-        // Quantiles run on the already-compacted scratchpad — no re-copy.
-        this._calcQuantile(count, 0.01, out, 'p01');
-        this._calcQuantile(count, 0.99, out, 'p99');
+        // Quantiles run on the already-compacted scratchpad -- no re-copy.
+        // Named stores (no keyed double store: that boxes a HeapNumber).
+        // p01 is read before the second select rearranges the scratchpad.
+        let i = this._calcQuantile(count, 0.01);
+        out.p01 = this.scratchpad[i];
+        i = this._calcQuantile(count, 0.99);
+        out.p99 = this.scratchpad[i];
 
         return out;
     }
 
     /**
-     * Compute a single arbitrary quantile p ∈ [0, 1], writing to out[key].
+     * Compute a single arbitrary quantile p in [0, 1], writing to out[key].
      * Useful when you only need one tail and want to skip the full compute().
      *
      * @param {RingBuffer} ringBuffer
@@ -110,15 +114,24 @@ export class StatsMath {
         }
 
         if (count === 0) { out[key] = 0; return out; }
-        return this._calcQuantile(count, p, out, key);
+        const i = this._calcQuantile(count, p);
+        // Default key: a named store, which does not box. A custom key takes
+        // the generic keyed store, which can box one HeapNumber per call.
+        if (key === 'quantile') out.quantile = this.scratchpad[i];
+        else out[key] = this.scratchpad[i];
+        return out;
     }
 
-    _calcQuantile(count, p, out, key) {
+    /**
+     * Places the nearest-rank order statistic for p at scratchpad[idx] and
+     * returns idx (an integer: no boxed double crosses this call).
+     */
+    _calcQuantile(count, p) {
         const clamped = p < 0 ? 0 : (p > 1 ? 1 : p);
         const idx = Math.round((count - 1) * clamped);
 
         if (count <= 8) {
-            // Insertion sort — faster than quickselect for tiny n,
+            // Insertion sort -- faster than quickselect for tiny n,
             // and conveniently leaves the scratchpad sorted for any
             // subsequent quantile call within the same compute().
             for (let i = 1; i < count; i++) {
@@ -130,25 +143,37 @@ export class StatsMath {
                 }
                 this.scratchpad[j + 1] = v;
             }
-            out[key] = this.scratchpad[idx];
-            return out;
+            return idx;
         }
 
-        out[key] = this._quickSelect(this.scratchpad, 0, count - 1, idx);
-        return out;
+        this._quickSelect(this.scratchpad, 0, count - 1, idx);
+        return idx;
     }
 
+    /**
+     * Hoare quickselect: places the k-th smallest value at arr[k] and returns it.
+     * Preconditions (callers guarantee them; no checks on this hot path):
+     *  - arr[left..right] holds no NaN (compute() / quantile() compact first);
+     *  - left <= k <= right.
+     */
     _quickSelect(arr, left, right, k) {
         while (left < right) {
-            const pivotIndex = this._partition(arr, left, right);
-            if (pivotIndex === k) return arr[k];
-            if (pivotIndex < k) left = pivotIndex + 1;
-            else right = pivotIndex - 1;
+            const j = this._partition(arr, left, right);
+            if (k <= j) right = j;
+            else left = j + 1;
         }
         return arr[k];
     }
 
-    /** Median-of-three partition; prevents adversarial O(n²) on sorted input. */
+    /**
+     * Median-of-three + Hoare partition of arr[left..right]; needs left < right.
+     * The median-of-three leaves arr[left] <= pivot <= arr[right], so both scans
+     * stop inside the range with no bounds checks. Returns j with left <= j < right,
+     * every arr[left..j] <= pivot <= every arr[j+1..right]; both sides strictly
+     * shrink, and a constant window splits in the middle (O(n) select).
+     * Sorted and reverse-sorted input are protected; it is NOT safe against an
+     * adversary (a median-of-three killer input still costs O(n^2)).
+     */
     _partition(arr, left, right) {
         const mid = (left + right) >>> 1;
         if (arr[mid]   < arr[left])  { const t = arr[left];  arr[left]  = arr[mid];   arr[mid]   = t; }
@@ -156,19 +181,14 @@ export class StatsMath {
         if (arr[right] < arr[mid])   { const t = arr[mid];   arr[mid]   = arr[right]; arr[right] = t; }
 
         const pivot = arr[mid];
-        arr[mid] = arr[right];
-        arr[right] = pivot;
-
         let i = left;
-        for (let j = left; j < right; j++) {
-            if (arr[j] <= pivot) {
-                const tmp = arr[i]; arr[i] = arr[j]; arr[j] = tmp;
-                i++;
-            }
+        let j = right;
+        for (;;) {
+            do { i++; } while (arr[i] < pivot);
+            do { j--; } while (arr[j] > pivot);
+            if (i >= j) return j;
+            const t = arr[i]; arr[i] = arr[j]; arr[j] = t;
         }
-        arr[right] = arr[i];
-        arr[i] = pivot;
-        return i;
     }
 
     /** Drop the scratchpad reference. Subsequent calls are undefined behavior. */

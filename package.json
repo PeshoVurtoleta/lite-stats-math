@@ -19,10 +19,15 @@
     "StatsMath.d.ts",
     "README.md",
     "llms.txt",
-    "LICENSE.txt"
+    "LICENSE.txt",
+    "CHANGELOG.md"
   ],
   "scripts": {
-    "test": "vitest run"
+    "test": "node --expose-gc --test test/StatsMath.test.js test/quickselect.test.mjs test/parity.test.mjs test/hygiene.test.mjs",
+    "torture": "node --expose-gc --min-semi-space-size=1 --max-semi-space-size=1 test/torture.mjs",
+    "bench": "node bench/bench.mjs",
+    "verify": "npm test && npm run torture",
+    "prepublishOnly": "node bench/readme-gate.mjs && npm run verify"
   },
   "keywords": [
     "stats",
@@ -49,7 +54,8 @@
     }
   },
   "devDependencies": {
-    "vitest": "^4.0.18",
+    "@zakkster/lite-gc-profiler": "^1.16.0",
+    "@zakkster/lite-leak": "^1.10.0",
     "@zakkster/lite-ring-buffer": "^1.0.0"
   },
   "license": "MIT",

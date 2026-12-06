@@ -27,11 +27,14 @@ export interface StatsOut {
 /**
  * Zero-GC statistical aggregation over a {@link RingBuffer}.
  * Single-pass mean / min / max with a NaN-filtering compaction step,
- * plus quantiles via insertion sort (n ≤ 8) or median-of-three quickselect.
+ * plus quantiles via insertion sort (n <= 8) or quickselect (median-of-three
+ * pivot, Hoare partition that stops on equal elements: linear on sorted,
+ * reverse-sorted and duplicate-heavy windows). Not adversary-safe: a
+ * median-of-three killer input is still O(n^2).
  */
 export class StatsMath {
     /**
-     * @param capacity scratchpad size; must be ≥ the largest count any
+     * @param capacity scratchpad size; must be >= the largest count any
      *        RingBuffer passed to {@link compute} will hold. Size to
      *        `ringBuffer.capacity`.
      * @throws RangeError if capacity is not a finite positive number.
@@ -45,8 +48,13 @@ export class StatsMath {
     compute(ringBuffer: RingBuffer, out: StatsOut): StatsOut;
 
     /**
-     * Compute a single quantile p ∈ [0, 1] (clamped) and write it to
+     * Compute a single quantile p in [0, 1] (clamped) and write it to
      * `out[key]`. Useful when you only need one tail.
+     *
+     * Allocation: 0 B/op with the default key (read `out.quantile`). A custom
+     * key is 0 B/op only while it is the only custom key used in the process;
+     * once 2 or more distinct custom keys have been used, each custom-key call
+     * allocates one 16 B HeapNumber.
      */
     quantile(ringBuffer: RingBuffer, p: number, out: StatsOut, key?: string): StatsOut;
 

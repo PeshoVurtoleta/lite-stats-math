@@ -1,0 +1,178 @@
+/**
+ * @zakkster/lite-stats-math
+ *
+ * Zero-GC statistical aggregation for telemetry windows.
+ * All results write into a caller-provided `out` object -- no per-frame
+ * allocation, no return-value churn.
+ *
+ * Contract:
+ *  - Input samples MAY contain NaN; NaN values are silently filtered out
+ *    (compacted in-place on the scratchpad) so a single bad reading does
+ *    not poison the window. +-Infinity passes through and will appear
+ *    in min/max as expected.
+ *  - On an empty (or all-NaN) window, all output fields are zeroed.
+ *  - Quantiles use the nearest-rank method with rounding:
+ *        idx = round((n - 1) * p)
+ *    For n >= 100 this is stable; for tiny n quantile values collapse
+ *    toward min/max as expected. Use a larger window for sharper tails.
+ *  - The scratchpad is sized by the constructor argument. It MUST be
+ *    >= ringBuffer.count for any buffer you pass to `compute()`. In
+ *    practice, size it to `ringBuffer.capacity`.
+ *
+ * @example
+ *   const rb    = new RingBuffer(1024);
+ *   const stats = new StatsMath(rb.capacity);
+ *   const out   = { avg: 0, min: 0, max: 0, p01: 0, p99: 0 }; // hoist & reuse
+ *   for (;;) {
+ *     rb.push(sample());
+ *     stats.compute(rb, out);
+ *     // out.avg, out.min, ... are all up to date -- zero allocation.
+ *   }
+ */
+export class StatsMath {
+    /**
+     * @param {number} capacity scratchpad size; must be >= the largest count
+     *        any RingBuffer passed to compute() will hold.
+     * @throws {RangeError} if capacity is not a finite positive number.
+     */
+    constructor(capacity) {
+        if (!Number.isFinite(capacity) || capacity < 1) {
+            throw new RangeError(
+                `LiteStatsMath: capacity must be a finite positive number (got ${capacity})`
+            );
+        }
+        /** @type {Float32Array} reused workspace; never resized after construction. */
+        this.scratchpad = new Float32Array(Math.floor(capacity));
+    }
+
+    /**
+     * Single-pass avg/min/max + p01/p99 quantiles. Mutates `out`.
+     *
+     * `out` must have shape: { avg, min, max, p01, p99 }.
+     * Pre-allocate it once and reuse.
+     *
+     * @param {RingBuffer} ringBuffer
+     * @param {{avg:number, min:number, max:number, p01:number, p99:number}} out
+     * @returns {object} the same `out` reference, for convenience.
+     */
+    compute(ringBuffer, out) {
+        const rawCount = ringBuffer.copyTo(this.scratchpad, 0);
+
+        // Compact NaNs in-place while computing avg/min/max in one pass.
+        let count = 0;
+        let sum = 0;
+        let min = Infinity;
+        let max = -Infinity;
+
+        for (let i = 0; i < rawCount; i++) {
+            const v = this.scratchpad[i];
+            if (v !== v) continue; // NaN
+            this.scratchpad[count++] = v;
+            sum += v;
+            if (v < min) min = v;
+            if (v > max) max = v;
+        }
+
+        if (count === 0) {
+            out.avg = 0; out.min = 0; out.max = 0; out.p01 = 0; out.p99 = 0;
+            return out;
+        }
+
+        out.avg = sum / count;
+        out.min = min;
+        out.max = max;
+
+        // Quantiles run on the already-compacted scratchpad -- no re-copy.
+        this._calcQuantile(count, 0.01, out, 'p01');
+        this._calcQuantile(count, 0.99, out, 'p99');
+
+        return out;
+    }
+
+    /**
+     * Compute a single arbitrary quantile p in [0, 1], writing to out[key].
+     * Useful when you only need one tail and want to skip the full compute().
+     *
+     * @param {RingBuffer} ringBuffer
+     * @param {number} p quantile in [0, 1]; clamped if outside.
+     * @param {object} out target object (mutated in-place).
+     * @param {string} [key='quantile'] output property name.
+     * @returns {object} the same `out` reference.
+     */
+    quantile(ringBuffer, p, out, key = 'quantile') {
+        const rawCount = ringBuffer.copyTo(this.scratchpad, 0);
+
+        let count = 0;
+        for (let i = 0; i < rawCount; i++) {
+            const v = this.scratchpad[i];
+            if (v !== v) continue;
+            this.scratchpad[count++] = v;
+        }
+
+        if (count === 0) { out[key] = 0; return out; }
+        return this._calcQuantile(count, p, out, key);
+    }
+
+    _calcQuantile(count, p, out, key) {
+        const clamped = p < 0 ? 0 : (p > 1 ? 1 : p);
+        const idx = Math.round((count - 1) * clamped);
+
+        if (count <= 8) {
+            // Insertion sort -- faster than quickselect for tiny n,
+            // and conveniently leaves the scratchpad sorted for any
+            // subsequent quantile call within the same compute().
+            for (let i = 1; i < count; i++) {
+                const v = this.scratchpad[i];
+                let j = i - 1;
+                while (j >= 0 && this.scratchpad[j] > v) {
+                    this.scratchpad[j + 1] = this.scratchpad[j];
+                    j--;
+                }
+                this.scratchpad[j + 1] = v;
+            }
+            out[key] = this.scratchpad[idx];
+            return out;
+        }
+
+        out[key] = this._quickSelect(this.scratchpad, 0, count - 1, idx);
+        return out;
+    }
+
+    _quickSelect(arr, left, right, k) {
+        while (left < right) {
+            const pivotIndex = this._partition(arr, left, right);
+            if (pivotIndex === k) return arr[k];
+            if (pivotIndex < k) left = pivotIndex + 1;
+            else right = pivotIndex - 1;
+        }
+        return arr[k];
+    }
+
+    /** Median-of-three partition; prevents adversarial O(n^2) on sorted input. */
+    _partition(arr, left, right) {
+        const mid = (left + right) >>> 1;
+        if (arr[mid]   < arr[left])  { const t = arr[left];  arr[left]  = arr[mid];   arr[mid]   = t; }
+        if (arr[right] < arr[left])  { const t = arr[left];  arr[left]  = arr[right]; arr[right] = t; }
+        if (arr[right] < arr[mid])   { const t = arr[mid];   arr[mid]   = arr[right]; arr[right] = t; }
+
+        const pivot = arr[mid];
+        arr[mid] = arr[right];
+        arr[right] = pivot;
+
+        let i = left;
+        for (let j = left; j < right; j++) {
+            if (arr[j] <= pivot) {
+                const tmp = arr[i]; arr[i] = arr[j]; arr[j] = tmp;
+                i++;
+            }
+        }
+        arr[right] = arr[i];
+        arr[i] = pivot;
+        return i;
+    }
+
+    /** Drop the scratchpad reference. Subsequent calls are undefined behavior. */
+    destroy() {
+        this.scratchpad = null;
+    }
+}

@@ -1,7 +1,7 @@
 # lite-stats-math -- ROADMAP
 
 Created 2026-12-04 (from the LiteUtils main session, on the maintainer's request) to hold the quickselect item
-below. Not shipped (package.json `files` is an explicit list without it). Current release: 1.0.2 (721d574, published 2026-12-06). 1.0.3 in progress: rulings R10-R15 (section 3).
+below. Not shipped (package.json `files` is an explicit list without it). Current release: 1.0.2 (721d574, published 2026-12-06). 1.0.3: release prepared 2026-12-06 (fix commit 86b5d39); rulings R10-R15 and D1 in section 3.
 
 ## 1. Quickselect: fix the O(n^2) duplicate case (next patch, 1.0.2)
 
@@ -292,4 +292,5 @@ Claims that do NOT hold:
 - R14: the strict integer guard is kept over R11's literal form: it rejects "3", 2.5, null and true; -0 = empty window; BigInt / Symbol count -> `TypeError`.
 - R15: `test/qa-boundary.test.mjs` uses the real `@zakkster/lite-ring-buffer` via a local suite symlink.
 - Decision (e): after `destroy()`, a call that reads the ring throws `TypeError`.
+- D1 (2026-12-06): 1.0.3 ships without a re-bench. The README / llms.txt speed cells stay the numbers measured on the 1.0.2 build (sha256 e2d21cc5), labelled as such; a quiet `run --strict` re-bench on the 1.0.3 build (section 1, item 8) stays deferred.
 - Item 7 (introselect guard, section 1) stays OPEN pending a research burst.

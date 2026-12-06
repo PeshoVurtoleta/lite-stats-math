@@ -61,7 +61,7 @@ function statsOf(window) {
 }
 ```
 
-There are *four* allocation sources hiding in there: the spread, the sort, the reduce closure, and the result object. At 60 fps × dozens of metrics they add up.
+There are *four* allocation sources hiding in there: the spread, the sort, the reduce closure, and the result object. At 60 fps x dozens of metrics they add up.
 
 `@zakkster/lite-stats-math` collapses all four:
 
@@ -193,7 +193,7 @@ Throws `RangeError` if `capacity` is not a finite positive number.
 | Method | Returns | Description |
 |---|---|---|
 | `compute(ringBuffer, out)` | the `out` reference | Single-pass avg / min / max + p01 / p99. Mutates `out`. |
-| `quantile(ringBuffer, p, out, key?)` | the `out` reference | Single-quantile mode. Writes to `out[key]` (default `'quantile'`). Allocation-free with the default key (read `out.quantile`); see the custom-key note below. |
+| `quantile(ringBuffer, p, out, key?)` | the `out` reference | Single-quantile mode; `p` is clamped to [0, 1], and NaN or a non-number `p` writes NaN. Writes to `out[key]` (default `'quantile'`). Allocation-free with the default key (read `out.quantile`); see the custom-key note below. |
 | `destroy()` | `void` | Drop the scratchpad reference. Subsequent calls are undefined behavior. |
 
 ### `out` shape
@@ -214,51 +214,63 @@ For `quantile`, pass any object -- the implementation only writes `out[key]`.
 
 ## Edge cases & guarantees
 
-- **Empty or all-NaN window -> all output fields are zeroed.** `compute` will not leave stale values from a previous call. `quantile` zeroes only `out[key]`.
+- **Empty or all-NaN window -> all output fields are zeroed.** `compute` will not leave stale values from a previous call. `quantile` zeroes only `out[key]`, except that a `p` of NaN or any non-number writes NaN to `out[key]` (even on an empty window).
 - **NaN is silently filtered.** `+-Infinity` passes through and will appear in `min` / `max` as expected.
 - **`compute` is single-pass over the data.** The NaN-compaction and avg/min/max accumulation share one loop; the two quantiles run on the already-compacted scratchpad without re-copying.
-- **Quantile clamping.** `p < 0` clamps to 0; `p > 1` clamps to 1. The library never throws on out-of-range `p`.
+- **Quantile clamping.** `p < 0` clamps to 0; `p > 1` clamps to 1; `-0` reads like 0. A `p` that is NaN or not a number (undefined, null, boolean, string, object, bigint) writes NaN to `out[key]` instead of throwing, checked before the ring is read. The library never throws on a bad `p`.
 - **Median-of-three quickselect, Hoare partition.** Linear on sorted, reverse-sorted, random and duplicate-heavy windows. The read-count gate (`test/quickselect.test.mjs`, n = 4096, p01 then p99 on one array) measures element reads per window element: constant 8.03n, sorted 4.04n, reverse 5.04n, levels16 6.22n, uniform 5.10n, frametime 5.47n. Version 1.0.1 aborts that gate at 20n on constant and levels16 (it was O(n^2) on duplicate-heavy windows). A median-of-three killer input is still O(n^2) -- see [How it works](#quantile-selection).
 - **Scratchpad capacity is fixed at construction.** It is never resized. If you pass a `RingBuffer` whose `count` exceeds the scratchpad size, the typed-array `set` will throw a `RangeError`. Always size the scratchpad to `ringBuffer.capacity`.
 - **`out` is mutated and returned.** The return value is a convenience for chaining; the same reference is mutated in-place.
-- **Hot-path zero-allocation.** `compute`, and `quantile` with the default key, read at the empty-loop floor (0.09-0.15 B/op new-space delta). `npm run torture` (24 retained-bytes lanes, worst 0.066 B/op; 24 GC-census lanes, 0 major / 0 minor GCs) gates this. Version 1.0.1 allocated 32 B per `compute` call and 16 B per `quantile` call on fractional-valued windows (HeapNumbers from the keyed store `out[key] = value`). A custom `quantile` key may allocate -- see the API reference.
+- **Hot-path zero-allocation.** `compute`, and `quantile` with the default key, read at the empty-loop floor (0.09-0.15 B/op new-space delta). `npm run torture` (24 retained-bytes lanes, worst under the 1 B/op budget; 24 GC-census lanes, 0 major / 0 minor GCs) gates this. Version 1.0.1 allocated 32 B per `compute` call and 16 B per `quantile` call on fractional-valued windows (HeapNumbers from the keyed store `out[key] = value`). A custom `quantile` key may allocate -- see the API reference.
 
 ---
 
 ## Benchmark
 
-**Zero-GC result (DETERMINISTIC, gated in `npm test` / `npm run torture`):** `compute()` and default-key `quantile()` allocate at the empty-loop floor (0.09-0.15 B/op; torture: 24 retained-bytes lanes worst 0.066 B/op, 24 GC-census lanes 0 major / 0 minor). The gate bites: the pre-fix keyed-store `compute()` and a one-`{v}`-object-per-op control both read 32.09 B/op on the same probe (raw new-space delta, like the floor above; `npm test` nets out the empty loop and asserts its `{v}` control >= 16 B/op), and the megamorphic boxing control C2 is flagged (8 minor GCs). Host for these runs: node v26.8.2, Apple M4 Pro.
+**Zero-GC result (DETERMINISTIC, gated in `npm test` / `npm run torture`):** `compute()` and default-key `quantile()` allocate at the empty-loop floor (0.09-0.15 B/op; torture: 24 retained-bytes lanes worst under the 1 B/op budget, 24 GC-census lanes 0 major / 0 minor). The gate bites: the pre-fix keyed-store `compute()` and a one-`{v}`-object-per-op control both read 32.09 B/op on the same probe (raw new-space delta, like the floor above; `npm test` nets out the empty loop and asserts its `{v}` control >= 16 B/op), and the megamorphic boxing control C2 is flagged (8 minor GCs). Host for these runs: node v26.8.2, Apple M4 Pro.
 
 **Speed (REPORTED, not a gate).** `npm run bench` (`bench/bench.mjs`, not shipped) times the selector the way `compute()` uses it: copy the window into a Float32Array scratchpad, select p01, select p99 (the "pair" lane), plus an end-to-end `compute()` lane. Columns: OLD (the vendored 1.0.1 selector), shipped, A/A (a second instance of the shipped file -- the noise twin; outside 0.90x-1.10x of shipped the row is flagged NOISY), SLOW (must-fail control: the shipped op twice with a re-copy; below 1.5x of shipped in any row voids the run), DNF (median-of-three + 3-way Dutch National Flag partition), SHARED (Hoare partitions until one split separates both ranks, then one select per side). Datasets: uniform, sorted, reverse, constant, nearlyConst, levels16, frametime, m3killer (a median-of-three adversary); n = 64 / 1024 / 4096; xorshift32 seed 0x9E3779B9.
 
-Speed cells are PENDING-QUIET-RUN until a quiet-host run fills them. Each cell is a median over interleaved rounds (see the run provenance below).
+Cells are ns per op, median of K = 11 interleaved rounds from one quiet-host run (provenance below), shown as n = 64 / 1024 / 4096; IQR is omitted (see the run log). Rows the A/A twin flags NOISY are marked.
 
 | Dataset | n | OLD | shipped | A/A | SLOW | DNF | SHARED |
 |---|---|---|---|---|---|---|---|
-| uniform | 64 / 1024 / 4096 | PENDING-QUIET-RUN | PENDING-QUIET-RUN | PENDING-QUIET-RUN | PENDING-QUIET-RUN | PENDING-QUIET-RUN | PENDING-QUIET-RUN |
-| sorted | 64 / 1024 / 4096 | PENDING-QUIET-RUN | PENDING-QUIET-RUN | PENDING-QUIET-RUN | PENDING-QUIET-RUN | PENDING-QUIET-RUN | PENDING-QUIET-RUN |
-| reverse | 64 / 1024 / 4096 | PENDING-QUIET-RUN | PENDING-QUIET-RUN | PENDING-QUIET-RUN | PENDING-QUIET-RUN | PENDING-QUIET-RUN | PENDING-QUIET-RUN |
-| constant | 64 / 1024 / 4096 | PENDING-QUIET-RUN | PENDING-QUIET-RUN | PENDING-QUIET-RUN | PENDING-QUIET-RUN | PENDING-QUIET-RUN | PENDING-QUIET-RUN |
-| nearlyConst | 64 / 1024 / 4096 | PENDING-QUIET-RUN | PENDING-QUIET-RUN | PENDING-QUIET-RUN | PENDING-QUIET-RUN | PENDING-QUIET-RUN | PENDING-QUIET-RUN |
-| levels16 | 64 / 1024 / 4096 | PENDING-QUIET-RUN | PENDING-QUIET-RUN | PENDING-QUIET-RUN | PENDING-QUIET-RUN | PENDING-QUIET-RUN | PENDING-QUIET-RUN |
-| frametime | 64 / 1024 / 4096 | PENDING-QUIET-RUN | PENDING-QUIET-RUN | PENDING-QUIET-RUN | PENDING-QUIET-RUN | PENDING-QUIET-RUN | PENDING-QUIET-RUN |
-| m3killer | 64 / 1024 / 4096 | PENDING-QUIET-RUN | PENDING-QUIET-RUN | PENDING-QUIET-RUN | PENDING-QUIET-RUN | PENDING-QUIET-RUN | PENDING-QUIET-RUN |
+| uniform | 64 / 1024 / 4096 | 124 / 2481 / 9797 | 139 / 2048 / 7796 | 142 / 2042 / 7743 | 319 / 4657 / 17214 | 201 / 4507 / 13407 | 125 / 1544 / 8964 |
+| sorted | 64 / 1024 / 4096 | 120 / 1638 / 6289 | 116 / 1778 / 6711 | 112 / 1774 / 6873 | 235 / 3694 / 14126 | 275 / 10581 / 76128 | 99 / 1433 / 5335 |
+| reverse | 64 / 1024 / 4096 | 105 / 3384 / 13917 | 131 / 1743 / 7299 | 130 / 1752 / 7576 | 277 / 3724 / 15092 | 394 / 18023 / 131402 | 113 / 1543 / 5930 |
+| constant | 64 / 1024 / 4096 | 955 / 216708 / 3415492 | 131 / 1601 / 6943 | 118 / 1690 / 6275 | 299 / 3776 / 15264 | 93 / 1063 / 4213 | 122 / 1571 / 6079 |
+| nearlyConst | 64 / 1024 / 4096 | 995 / 211507 / 3327742 | 116 / 1678 / 7486 | 118 / 1676 / 7590 | 294 / 4038 / 17806 | 90 / 1177 / 4661 | 126 / 1669 / 7043 |
+| levels16 | 64 / 1024 / 4096 | 98 / 2776 / 26046 | 119 / 1912 / 8556 | 113 / 1876 / 8423 | 246 / 4280 / 18822 | 165 / 2757 / 10858 | 117 / 1753 / 9501 |
+| frametime | 64 / 1024 / 4096 | 173 / 3465 / 7348 | 131 / 2418 / 7552 | 130 / 2391 / 7428 | 303 / 5384 / 16530 | 273 / 4393 / 13889 | 111 / 2050 / 8798 |
+| m3killer | 64 / 1024 / 4096 | 253 / 2402 / 19611 | 447 / 79111 / 1213344 | 420 / 79670 / 1179042 | 977 / 165796 / 2563575 | 248 / 3367 / 15246 | 111 / 3071 / 28924 |
 
-End-to-end `compute()` lane (OLD / shipped / A/A / SLOW, same datasets and sizes): PENDING-QUIET-RUN.
+**End-to-end `compute()`** (ns per op, same format; NOISY marking as above):
+
+| Dataset | n | OLD | shipped | A/A | SLOW |
+|---|---|---|---|---|---|
+| uniform | 64 / 1024 / 4096 | 274 / 5103 / 18034 | 243 / 3746 / 13492 | 240 / 3735 / 13532 | 478 / 7490 / 26980 |
+| sorted | 64 / 1024 / 4096 | 265 / 3777 / 17144 | 215 / 3236 / 12564 | 203 / 3317 / 13647 | 429 / 6398 / 25123 |
+| reverse | 64 / 1024 / 4096 | 274 / 5972 / 23503 | 234 / 3270 / 12475 | 245 / 3253 / 12455 | 465 / 6520 / 24944 |
+| constant | 64 / 1024 / 4096 | 1924 / 409614 / 5780125 | 239 / 3461 / 12852 | 247 / 3371 / 12868 | 475 / 6753 / 25728 |
+| nearlyConst | 64 / 1024 / 4096 | 1660 / 462313 / 5599833 | 237 / 3545 / 13577 | 240 / 3789 / 13597 | 475 / 7091 / 27039 |
+| levels16 | 64 / 1024 / 4096 | 223 / 5688 / 46488 | 223 / 3400 / 14658 | 221 / 3430 / 14711 | 447 / 6754 / 29327 |
+| frametime | 64 / 1024 / 4096 | 362 / 6199 / 15377 | 251 / 4062 / 13401 | 249 / 4075 / 13395 | 503 / 8165 / 26838 |
+| m3killer (NOISY at 4096) | 64 / 1024 / 4096 | 488 / 4866 / 38411 | 486 / 82176 / 1291732 | 512 / 84143 / 1465109 | 957 / 164282 / 2531617 |
 
 How to read it:
 
 - Selector speedups come from the pair lane only. The end-to-end OLD-vs-shipped difference is the partition change PLUS the removal of 1.0.1's 32 B/op keyed-store boxing, which only affects fractional-valued windows; do not read it as a partition effect. Integer-valued rows (sorted, reverse, levels16, m3killer) have no box component. The shipped 0 B/op figure is the torture gate's, not this table's.
+- Pair lane, n = 4096: on constant, OLD takes 3415492 ns vs shipped 6943 ns; on nearlyConst, OLD 3327742 ns vs shipped 7486 ns. On m3killer shipped LOSES: shipped 1213344 ns vs OLD 19611 ns (pair n = 4096) and 1291732 ns vs 38411 ns end-to-end (NOISY row).
 - The m3killer row is the known limitation: the shipped selector is not adversary-safe. The bench self-check measures 1030 reads per element at n = 4096 (262 at n = 1024) on that input.
 - Declined candidates, by name: the DNF and SHARED columns are benchmarked comparisons that were not adopted; FR_GUARD (Floyd-Rivest with an 8n work budget falling back to median-of-medians) was declined in round 5 and is not benchmarked.
 
-Provenance: PENDING-QUIET-RUN (date, host, node version, load, run count are filled by the quiet-host run; `bench/readme-gate.mjs` blocks publish while this marker is present).
+Provenance: 2026-12-06, Apple M4 Pro x 12, darwin-arm64, node v26.8.2, load1 2.12 (quiet-lock QUIET, baseline 1.34), K = 11 interleaved rounds, 1 run, StatsMath.js sha256 e2d21cc5, bench.mjs 7706ee8c, seed 0x9E3779B9, log RUN-20261206T061726Z.
 
 ---
 
 ## Testing
 
-`npm test` runs 45 tests with `node:test` (no other framework): the 20 ported cases in `test/StatsMath.test.js`, `test/quickselect.test.mjs` (read-count gate), `test/parity.test.mjs` (parity against a golden cut from 1.0.1), and `test/hygiene.test.mjs` (ASCII-only, bytes/op, retention).
+`npm test` runs 93 tests with `node:test` (no other framework): the 20 ported cases in `test/StatsMath.test.js`, `test/quickselect.test.mjs` (read-count gate), `test/parity.test.mjs` (parity against a golden cut from 1.0.1), `test/hygiene.test.mjs` (ASCII-only, bytes/op, retention), and `test/quantile-p.test.mjs` (48 cases: invalid p fails closed, clamp, -0 index, no ring read on an invalid p).
 
 `npm run torture` (`node --expose-gc --min-semi-space-size=1 --max-semi-space-size=1 test/torture.mjs`) runs lite-leak retention lanes (finalization authority, 4096 cycles, residual <= 16) and lite-gc-profiler retained-bytes and GC-census lanes, with must-fail controls C1 / C2 / C3, the must-pass control C2i, and the red-control runs `LITE_STATSMATH_TORTURE_LEAK=1` / `LITE_STATSMATH_TORTURE_LEAK=destroy` (each must exit 1). `npm run verify` = `npm test` + `npm run torture`. `npm run bench` runs the (unshipped) benchmark above.
 

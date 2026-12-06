@@ -125,7 +125,7 @@ describe('StatsMath -- quantile correctness', () => {
         assert.strictEqual(out.p99, 99); // round(99*0.99) = round(98.01) = 98 -> sorted[98] = 99
     });
 
-    it('quickselect handles already-sorted input (median-of-three protects against O(n^2))', () => {
+    it('quickselect handles already-sorted input', () => {
         const samples = [];
         for (let i = 1; i <= 1000; i++) samples.push(i);
         stats.quantile(new FakeRing(samples), 0.5, out, 'p50');
@@ -186,7 +186,7 @@ describe('StatsMath -- zero-GC hot-path smoke test', () => {
         assert.strictEqual(Number.isFinite(out.avg), true);
     });
 
-    it('measured heap delta over 1000 compute() calls is sub-MB', { skip: !globalThis.gc }, () => {
+    it('measured heap delta over 1000 compute() calls stays small', { skip: !globalThis.gc }, () => {
         const stats = new StatsMath(1024);
         const out = { avg: 0, min: 0, max: 0, p01: 0, p99: 0 };
         const samples = new Array(1024).fill(0).map((_, i) => Math.sin(i * 0.01));

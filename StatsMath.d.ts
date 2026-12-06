@@ -48,8 +48,9 @@ export class StatsMath {
     compute(ringBuffer: RingBuffer, out: StatsOut): StatsOut;
 
     /**
-     * Compute a single quantile p in [0, 1] (clamped) and write it to
-     * `out[key]`. Useful when you only need one tail.
+     * Compute a single quantile p in [0, 1] (clamped; -0 reads like 0) and write
+     * it to `out[key]`. A NaN or non-number p (checked at runtime) writes NaN
+     * to `out[key]`, even on an empty window. Useful when you only need one tail.
      *
      * Allocation: 0 B/op with the default key (read `out.quantile`). A custom
      * key is 0 B/op only while it is the only custom key used in the process;

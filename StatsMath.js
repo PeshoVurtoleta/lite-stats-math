@@ -11,6 +11,8 @@
  *    not poison the window. +-Infinity passes through and will appear
  *    in min/max as expected.
  *  - On an empty (or all-NaN) window, all output fields are zeroed.
+ *    Exception: quantile() with p NaN or not a number writes NaN
+ *    instead (even on an empty window).
  *  - Quantiles use the nearest-rank method with rounding:
  *        idx = round((n - 1) * p)
  *    For n >= 100 this is stable; for tiny n quantile values collapse
@@ -98,12 +100,15 @@ export class StatsMath {
      * Useful when you only need one tail and want to skip the full compute().
      *
      * @param {RingBuffer} ringBuffer
-     * @param {number} p quantile in [0, 1]; clamped if outside.
+     * @param {number} p a number in [0, 1]; clamped if outside; NaN or a non-number
+     *        writes NaN to the output (also on an empty window).
      * @param {object} out target object (mutated in-place).
      * @param {string} [key='quantile'] output property name.
      * @returns {object} the same `out` reference.
      */
     quantile(ringBuffer, p, out, key = 'quantile') {
+        // Invalid p (NaN or not a number) fails closed: NaN to the output, before the window is read.
+        if (typeof p !== 'number' || p !== p) { if (key === 'quantile') out.quantile = NaN; else out[key] = NaN; return out; }
         const rawCount = ringBuffer.copyTo(this.scratchpad, 0);
 
         let count = 0;
@@ -125,13 +130,15 @@ export class StatsMath {
     /**
      * Places the nearest-rank order statistic for p at scratchpad[idx] and
      * returns idx (an integer: no boxed double crosses this call).
+     * p is always a number, never NaN: quantile() rejects the rest, compute()
+     * passes constants. The clamp sends -0 to index 0 (a +0 Smi, no box).
      */
     _calcQuantile(count, p) {
-        const clamped = p < 0 ? 0 : (p > 1 ? 1 : p);
+        const clamped = p <= 0 ? 0 : (p > 1 ? 1 : p);
         const idx = Math.round((count - 1) * clamped);
 
         if (count <= 8) {
-            // Insertion sort -- faster than quickselect for tiny n,
+            // Insertion sort -- the simple choice for tiny n,
             // and conveniently leaves the scratchpad sorted for any
             // subsequent quantile call within the same compute().
             for (let i = 1; i < count; i++) {

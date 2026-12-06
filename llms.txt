@@ -27,7 +27,7 @@ stats.quantile(rb, 0.5, out, 'p50');
 ## Concepts
 
 - **Single-pass NaN-filtering compaction.** The hot loop reads samples from the scratchpad; if a value is NaN (`v !== v`) it is skipped, otherwise it is written back to the next compact slot AND accumulated into sum/min/max in the same iteration. Result: `count` finite samples in `scratchpad[0..count-1]` plus avg/min/max -- one pass.
-- **Caller-owned output object.** `out` is passed in and mutated in-place. `compute` writes five fields; `quantile` writes one field at the caller-specified key. No object literal returned; no allocation with the default key (custom keys: see Performance).
+- **Caller-owned output object.** `out` is passed in and mutated in-place. `compute` writes five fields; `quantile` writes one field at the caller-specified key (NaN for a NaN or non-number `p`). No object literal returned; no allocation with the default key (custom keys: see Performance).
 - **Quantile selection.** For n <= 8: insertion sort (leaves the array sorted as a side benefit). For n > 8: quickselect with median-of-three pivot and a Hoare partition whose scans stop on equal elements -- linear on sorted, reverse-sorted and duplicate-heavy windows. NOT adversary-safe: a median-of-three killer input is still O(n^2) (introselect guard is an open ROADMAP item).
 - **Nearest-rank quantile.** `idx = round((n - 1) * p)`. Stable for n >= 100; collapses to min/max for tiny n.
 
@@ -35,19 +35,19 @@ stats.quantile(rb, 0.5, out, 'p50');
 
 - ESM only.
 - Scratchpad capacity is fixed at construction; size it to `ringBuffer.capacity`.
-- Empty or all-NaN window -> all output fields are zeroed.
+- Empty or all-NaN window -> all output fields are zeroed (exception: `quantile` with a NaN or non-number `p` writes NaN to `out[key]`).
 - +-Infinity passes through min/max unchanged.
-- Quantile `p` is clamped to [0, 1] -- never throws.
+- Quantile `p` is clamped to [0, 1] (-0 reads like 0) -- never throws; NaN or a non-number `p` writes NaN to `out[key]`, even on an empty window.
 - After `destroy()` the instance is unusable.
 
 ## Performance
 
-- `compute` and `quantile` (default key) read at the empty-loop allocation floor (0.09-0.15 B/op); gated by `npm run torture` (24 retained-bytes lanes, worst 0.066 B/op; 24 GC-census lanes, 0 major / 0 minor). 1.0.1 allocated 32 B per `compute` and 16 B per `quantile` call on fractional-valued windows.
+- `compute` and `quantile` (default key) read at the empty-loop allocation floor (0.09-0.15 B/op); gated by `npm run torture` (24 retained-bytes lanes, worst under the 1 B/op budget; 24 GC-census lanes, 0 major / 0 minor). 1.0.1 allocated 32 B per `compute` and 16 B per `quantile` call on fractional-valued windows.
 - A custom `quantile` key is 0 B/op only while it is the only custom key used in the process; after 2 or more distinct custom keys, each custom-key call allocates one 16 B HeapNumber. For zero allocation use the default key and read `out.quantile`.
 - Quickselect read counts at n = 4096 (p01 then p99): constant 8.03n, sorted 4.04n, reverse 5.04n, levels16 6.22n, uniform 5.10n, frametime 5.47n; gated in `npm test`. Not adversary-safe (median-of-three killer input is O(n^2)).
 - On windows mixing -0 and +0 a zero quantile may carry the other sign than 1.0.1.
-- Speed table: see README Benchmark (PENDING-QUIET-RUN until a quiet-host run fills it).
-- Tests: `npm test` (45 tests), `npm run torture`, `npm run verify`.
+- Speed table: see README Benchmark (REPORTED, one quiet run 2026-12-06, node v26.8.2): constant pair n = 4096: OLD 3415492 ns vs shipped 6943 ns; m3killer pair n = 4096: shipped 1213344 ns vs OLD 19611 ns (shipped loses).
+- Tests: `npm test` (93 tests), `npm run torture`, `npm run verify`.
 
 ## License
 

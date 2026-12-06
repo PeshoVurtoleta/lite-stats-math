@@ -1,9 +1,29 @@
 # lite-stats-math -- ROADMAP
 
 Created 2026-12-04 (from the LiteUtils main session, on the maintainer's request) to hold the quickselect item
-below. Not shipped (package.json `files` is an explicit list without it). Current release: 1.0.1 (HEAD 23cddb4).
+below. Not shipped (package.json `files` is an explicit list without it). Current release: 1.0.1 (HEAD 23cddb4);
+1.0.2 prepared, not published: 70d829a + working-tree R8/R8b/R9 (StatsMath.js e2d21cc5); quiet bench done (RUN-20261206T061726Z), R3 met.
 
 ## 1. Quickselect: fix the O(n^2) duplicate case (next patch, 1.0.2)
+
+### Status (2026-12-06)
+Landed at 70d829a ("fix: linear quickselect on duplicates, zero-alloc quantile stores"). 1.0.2 = proposal 2 (Hoare,
+median-of-three, unguarded) + the A-5 keyed-store fix + R8 / R8b / R9. Measured (CHANGELOG [Unreleased]): compute() 32 B/op and
+quantile() 16 B/op on fractional windows in 1.0.1 -> default-key paths read at the empty-loop floor; custom keys box
+16 B/call once >= 2 distinct custom keys are used (documented). Unit-plan items 1-5 and 9 DONE (bench landed,
+FR_GUARD dropped per R7); item 6 dropped; item 7 (introselect guard) OPEN; item 8 DONE (RUN-20261206T061726Z).
+Maintainer rulings 2026-12-06:
+- R1: vitest -> node:test (1:1 port; the 50 ms timing case replaced by the read-count gate).
+- R2: torture devDeps (lite-gc-profiler, lite-leak) via local suite symlinks in node_modules.
+- R3: the release HOLDS until the quiet-host bench fills the README speed cells (bench/readme-gate.mjs in prepublishOnly).
+- R4: -0/+0 zero-sign diffs vs 1.0.1 accepted (CHANGELOG line).
+- R5: void-return only if boxing is proven -> not triggered.
+- R6: the keyed-store box is fixed in 1.0.2 (A-5).
+- R7: FR_GUARD bench column dropped (near-verbatim outside code); FR_GUARD is named as declined, not benchmarked.
+- R8: quantile() with p = NaN writes NaN to the output (fail closed; 1.0.1 wrote undefined on a non-empty window and 0
+  on an empty one) -- in 1.0.2.
+- R8b: quantile() with any non-number p (typeof p !== 'number') also writes NaN, checked before copyTo, also on an empty window.
+- R9: the clamp is `p <= 0` so p = -0 gives a +0 index (1.0.1 gave -0); pinned by quantile-p P8, not by a bytes/op lane (it passed on the old builds).
 
 ### Defect (deterministic, in 1.0.1)
 StatsMath.js:152-172 `_partition` is a Lomuto partition with `arr[j] <= pivot`. On a window where many samples
@@ -219,26 +239,26 @@ Claims that do NOT hold:
   B/op because it is inlined) and the `min === max` shortcut.
 
 ### Unit plan (one coder batch + review; the suite pipeline applies)
-1. FREEZE the before build: `git show 23cddb4:StatsMath.js` -> .handoff/frozen/StatsMath-23cddb4.js (+ sha).
+1. FREEZE the before build: `git show 23cddb4:StatsMath.js` -> .handoff/frozen/StatsMath-e043467.js (same StatsMath.js bytes as 23cddb4) (+ sha). DONE (1.0.2)
 2. Replace `_partition` / `_quickSelect` (StatsMath.js:141-172) with proposal 2 (round 3); keep the precondition
    comment (no NaN after compaction; left <= k <= right) and the median-of-three. Zero allocation unchanged.
-   Do not hand-inline `_partition` (round 3: no gain; TurboFan inlines it).
+   Do not hand-inline `_partition` (round 3: no gain; TurboFan inlines it). DONE (1.0.2)
 3. Deterministic gate that FAILS on 23cddb4: count element reads during `_quickSelect` on a constant window
    (plain Array behind a Proxy counting `get` on index keys; n = 4096): HOARE ~ a few x n, OLD ~ n^2 / 2. Assert
    reads < 20 * n; revert check against the frozen build must go red. Same gate on sorted, reverse, levels16.
    Add the post-condition row: for random small arrays (n = 2..40, every k), `_partition` returns j with
-   left <= j < right, arr[left..j] <= pivot and arr[j+1..right] >= pivot.
+   left <= j < right, arr[left..j] <= pivot and arr[j+1..right] >= pivot. DONE (1.0.2)
 4. Oracle rows: p01 / p50 / p99 vs a sorted copy on uniform, sorted, reverse, constant, levels16, frametime,
-   +-Infinity, -0 / 0 mixes, n = 9 (first quickselect size) and n = 8 (insertion-sort edge).
+   +-Infinity, -0 / 0 mixes, n = 9 (first quickselect size) and n = 8 (insertion-sort edge). DONE (1.0.2)
 5. Parity: every existing quantile test unchanged; CHANGELOG [Unreleased] "Fixed: quantile O(n^2) on windows
-   with many equal samples"; README / llms.txt claims checked by a sweeper.
+   with many equal samples"; README / llms.txt claims checked by a sweeper. DONE (1.0.2)
 6. DROPPED (2026-12-04): running the p99 select on [idx01, count-1] trims only ~1% of the range (expected gain
    ~1%, nominal). Replaced by the round-4 candidates below (shared first partition, Floyd-Rivest).
 7. Worst-case guard (introselect), OPEN after round 5: proposal 2 is O(n^2) on inputs built against
    median-of-three (m3killer: ~1019-1026 reads / comparisons per element, 1.15-1.2 ms per op at n = 4096). Round 4's
    INTRO cost 10-37%; round 5's guards on P2 cost up to 34% (P2_WORK / P2_STALL sorted 0.66x / 0.65x at 4096). The
    guard design that holds (round 5): 8n work budget -> cold, void, 3-way-DNF median-of-medians; cheap on the FR
-   path only. Not part of the 1.0.2 fix: 1.0.2 ships P2 unguarded unless the maintainer rules otherwise.
+   path only. Not part of the 1.0.2 fix: 1.0.2 ships P2 unguarded unless the maintainer rules otherwise. OPEN
 8. Speed numbers enter README / CHANGELOG only from a quiet-lock `run --strict` A/B of THIS cycle (interleaved,
    K rounds, must-fail SLOW control, integer PRNG); otherwise worded "expected".
 9. Benchmark + README (maintainer request 2026-12-04): a small `bench/` script (not in `files[]`) that reuses the
@@ -249,13 +269,15 @@ Claims that do NOT hold:
    cycle's quiet `run --strict` of that bench, with provenance (date, host, load, node, run count), REPORTED tier.
    RULED (maintainer, 2026-12-04): bundle with the 1.0.2 proposal-2 fix. Scheduling (maintainer, 2026-12-04): after
    the weekly usage reset on Saturday 2026-12-05, LiteUtils 1.4.0 development has the highest priority; this 1.0.2
-   unit waits behind it.
+   unit waits behind it. DONE (1.0.2: bench/ landed; README speed cells filled from RUN-20261206T061726Z)
 
 ## 2. Suite-law gaps seen while reading (not in scope of item 1; each needs its own decision)
-- Tests run on vitest (package.json devDependencies, `"test": "vitest run"`); suite law is `node:test` only.
+- Tests run on vitest (package.json devDependencies, `"test": "vitest run"`); suite law is `node:test` only. DONE in 1.0.2 (node:test, R1).
 - StatsMath.test.js:127-135 gates a timing claim with a fixed threshold (`elapsed < 50` ms) inside the
   deterministic suite: a STATISTICAL claim in the wrong tier. Item 1's read-count gate can replace it.
+  DONE in 1.0.2 (removed; read-count gate).
 - No torture harness (test/torture.mjs with lite-leak + lite-gc-profiler) and no CHANGELOG.md in the tree.
+  DONE in 1.0.2 (test/torture.mjs, CHANGELOG.md).
 - .gitignore with `/.handoff/`: DONE (c21269e).
 - StatsMath.js has non-ASCII characters on lines 5, 11, 29, 85, 93, 121 and 151 (suite law: ASCII-only source;
-  found by the round-5 review). Fix in the same unit that touches the file.
+  found by the round-5 review). Fix in the same unit that touches the file. DONE in 1.0.2.

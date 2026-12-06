@@ -1,8 +1,7 @@
 # lite-stats-math -- ROADMAP
 
 Created 2026-12-04 (from the LiteUtils main session, on the maintainer's request) to hold the quickselect item
-below. Not shipped (package.json `files` is an explicit list without it). Current release: 1.0.1 (HEAD 23cddb4);
-1.0.2 prepared, not published: 70d829a + working-tree R8/R8b/R9 (StatsMath.js e2d21cc5); quiet bench done (RUN-20261206T061726Z), R3 met.
+below. Not shipped (package.json `files` is an explicit list without it). Current release: 1.0.2 (721d574, published 2026-12-06). 1.0.3 in progress: rulings R10-R15 (section 3).
 
 ## 1. Quickselect: fix the O(n^2) duplicate case (next patch, 1.0.2)
 
@@ -239,7 +238,7 @@ Claims that do NOT hold:
   B/op because it is inlined) and the `min === max` shortcut.
 
 ### Unit plan (one coder batch + review; the suite pipeline applies)
-1. FREEZE the before build: `git show 23cddb4:StatsMath.js` -> .handoff/frozen/StatsMath-e043467.js (same StatsMath.js bytes as 23cddb4) (+ sha). DONE (1.0.2)
+1. FREEZE the before build: `git show 23cddb4:StatsMath.js` -> .handoff/frozen/StatsMath-e043467.js (same StatsMath.js bytes as 23cddb4) (sha256 f587a2cc; copy now in .handoff/archive/1.0.2/frozen/). DONE (1.0.2)
 2. Replace `_partition` / `_quickSelect` (StatsMath.js:141-172) with proposal 2 (round 3); keep the precondition
    comment (no NaN after compaction; left <= k <= right) and the median-of-three. Zero allocation unchanged.
    Do not hand-inline `_partition` (round 3: no gain; TurboFan inlines it). DONE (1.0.2)
@@ -281,3 +280,16 @@ Claims that do NOT hold:
 - .gitignore with `/.handoff/`: DONE (c21269e).
 - StatsMath.js has non-ASCII characters on lines 5, 11, 29, 85, 93, 121 and 151 (suite law: ASCII-only source;
   found by the round-5 review). Fix in the same unit that touches the file. DONE in 1.0.2.
+
+---
+
+## 3. 1.0.3: qa boundary rulings (2026-12-06)
+
+- R10: a ring count above the scratchpad capacity throws `RangeError` (1.0.2 read past the copy on a non-checking ring).
+- R11: an invalid ring count throws `RangeError`.
+- R12: a window mixing +Infinity and -Infinity gives avg NaN; documented, no code change.
+- R13: a `'__proto__'` quantile key is not stored on an `out` that inherits from Object.prototype (a null-prototype `out` gets an own key); documented, no code change.
+- R14: the strict integer guard is kept over R11's literal form: it rejects "3", 2.5, null and true; -0 = empty window; BigInt / Symbol count -> `TypeError`.
+- R15: `test/qa-boundary.test.mjs` uses the real `@zakkster/lite-ring-buffer` via a local suite symlink.
+- Decision (e): after `destroy()`, a call that reads the ring throws `TypeError`.
+- Item 7 (introselect guard, section 1) stays OPEN pending a research burst.

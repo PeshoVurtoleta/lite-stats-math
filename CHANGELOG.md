@@ -2,6 +2,23 @@
 
 Versions up to 1.0.1 predate this changelog.
 
+## [Unreleased]
+
+### Changed
+
+- `compute()` and `quantile()` throw `RangeError` when `copyTo` returns a count that is not an integer in [0, scratchpad length] (count > capacity, negative, NaN, undefined, null, Infinity, non-integer, numeric string, boolean), for every ring, bounds-checking or not. Thrown after the copy: `out` untouched, scratchpad contents unspecified. `-0` counts as 0 (empty window); a BigInt / Symbol count throws `TypeError`. `quantile()`'s invalid-`p` check still runs first (NaN to `out[key]`, no ring read, no throw). Message: `LiteStatsMath: ring count must be an integer in [0, <len>] (got <count>)`. 1.0.2 zeroed `out` (null / negative / NaN / undefined count), coerced numeric junk to a window length (`"3"` and `2.5` read 3 samples, `true` read 1), read past the copy and wrote garbage (count > capacity on a non-checking ring), or hung (Infinity).
+- After `destroy()`, any call that reads the ring throws `TypeError` (1.0.2: a destroyed instance whose ring returned 0 wrote zeros). `quantile()` with an invalid `p` after `destroy()` still writes NaN without reading the ring.
+
+### Documented
+
+- A window mixing `+Infinity` and `-Infinity` gives `avg` NaN (`Infinity + -Infinity`); `min` is `-Infinity`, `max` is `+Infinity`. No code change.
+- The `quantile` key must be an ordinary own-property name; `'__proto__'` is not stored (on an `out` that inherits from `Object.prototype` the write hits its accessor and the value is dropped; a null-prototype `out` gets an own key). No code change.
+
+### Added
+
+- `test/ring-count.test.mjs` (22 tests, ring-count guard) and `test/qa-boundary.test.mjs` (51 tests, boundary pins). `npm test` runs 166 tests.
+- `test/qa-boundary.test.mjs` imports the real `@zakkster/lite-ring-buffer`, a declared devDependency; inside the suite it is a local symlink, like the torture devDependencies.
+
 ## [1.0.2] - 2026-12-06
 
 ### Fixed

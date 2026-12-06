@@ -18,8 +18,13 @@
  *    For n >= 100 this is stable; for tiny n quantile values collapse
  *    toward min/max as expected. Use a larger window for sharper tails.
  *  - The scratchpad is sized by the constructor argument. It MUST be
- *    >= ringBuffer.count for any buffer you pass to `compute()`. In
- *    practice, size it to `ringBuffer.capacity`.
+ *    >= ringBuffer.count for any buffer you pass to `compute()` or
+ *    `quantile()`. In practice, size it to `ringBuffer.capacity`.
+ *    Both throw RangeError if copyTo returns a count that is not an
+ *    integer in [0, scratchpad length]; thrown after the copy: out
+ *    untouched, scratchpad contents unspecified. A BigInt / Symbol
+ *    count throws TypeError instead, as does any call that reads the
+ *    ring after destroy().
  *
  * @example
  *   const rb    = new RingBuffer(1024);
@@ -31,10 +36,18 @@
  *     // out.avg, out.min, ... are all up to date -- zero allocation.
  *   }
  */
+
+/**
+ * Cold path: builds the error for a copyTo count outside [0, scratchpad length].
+ * Called only when the guard in compute() / quantile() fires, so the template
+ * string is never built on a valid count. Not exported.
+ */
+function ringCountError(count, len) { return new RangeError(`LiteStatsMath: ring count must be an integer in [0, ${len}] (got ${count})`); }
+
 export class StatsMath {
     /**
      * @param {number} capacity scratchpad size; must be >= the largest count
-     *        any RingBuffer passed to compute() will hold.
+     *        any RingBuffer passed to compute() or quantile() will hold.
      * @throws {RangeError} if capacity is not a finite positive number.
      */
     constructor(capacity) {
@@ -56,9 +69,14 @@ export class StatsMath {
      * @param {RingBuffer} ringBuffer
      * @param {{avg:number, min:number, max:number, p01:number, p99:number}} out
      * @returns {object} the same `out` reference, for convenience.
+     * @throws {RangeError} if copyTo returns a count that is not an integer in
+     *         [0, scratchpad length]; thrown after the copy: out untouched,
+     *         scratchpad contents unspecified. A BigInt / Symbol count, or a
+     *         call after destroy(), throws TypeError instead.
      */
     compute(ringBuffer, out) {
         const rawCount = ringBuffer.copyTo(this.scratchpad, 0);
+        if (rawCount !== rawCount >>> 0 || rawCount > this.scratchpad.length) throw ringCountError(rawCount, this.scratchpad.length);
 
         // Compact NaNs in-place while computing avg/min/max in one pass.
         let count = 0;
@@ -105,11 +123,17 @@ export class StatsMath {
      * @param {object} out target object (mutated in-place).
      * @param {string} [key='quantile'] output property name.
      * @returns {object} the same `out` reference.
+     * @throws {RangeError} if copyTo returns a count that is not an integer in
+     *         [0, scratchpad length]; thrown after the copy: out untouched,
+     *         scratchpad contents unspecified. A BigInt / Symbol count, or a
+     *         call after destroy() that reaches the ring (a valid p), throws
+     *         TypeError instead.
      */
     quantile(ringBuffer, p, out, key = 'quantile') {
         // Invalid p (NaN or not a number) fails closed: NaN to the output, before the window is read.
         if (typeof p !== 'number' || p !== p) { if (key === 'quantile') out.quantile = NaN; else out[key] = NaN; return out; }
         const rawCount = ringBuffer.copyTo(this.scratchpad, 0);
+        if (rawCount !== rawCount >>> 0 || rawCount > this.scratchpad.length) throw ringCountError(rawCount, this.scratchpad.length);
 
         let count = 0;
         for (let i = 0; i < rawCount; i++) {

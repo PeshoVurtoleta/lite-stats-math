@@ -35,7 +35,7 @@ export interface StatsOut {
 export class StatsMath {
     /**
      * @param capacity scratchpad size; must be >= the largest count any
-     *        RingBuffer passed to {@link compute} will hold. Size to
+     *        RingBuffer passed to {@link compute} or {@link quantile} will hold. Size to
      *        `ringBuffer.capacity`.
      * @throws RangeError if capacity is not a finite positive number.
      */
@@ -44,6 +44,12 @@ export class StatsMath {
     /**
      * Single-pass avg / min / max + p01 / p99. Mutates `out` and returns it.
      * On an empty or all-NaN window every field is set to 0.
+     * A window mixing +Infinity and -Infinity gives avg NaN.
+     *
+     * @throws RangeError if copyTo returns a count that is not an integer in
+     *         [0, scratchpad length]; thrown after the copy: out untouched,
+     *         scratchpad contents unspecified. A BigInt / Symbol count, or a
+     *         call after destroy(), throws TypeError instead.
      */
     compute(ringBuffer: RingBuffer, out: StatsOut): StatsOut;
 
@@ -55,10 +61,20 @@ export class StatsMath {
      * Allocation: 0 B/op with the default key (read `out.quantile`). A custom
      * key is 0 B/op only while it is the only custom key used in the process;
      * once 2 or more distinct custom keys have been used, each custom-key call
-     * allocates one 16 B HeapNumber.
+     * allocates one 16 B HeapNumber. The key must be an ordinary own-property
+     * name; '__proto__' is not stored on an `out` that inherits from Object.prototype.
+     *
+     * @throws RangeError if copyTo returns a count that is not an integer in
+     *         [0, scratchpad length]; thrown after the copy: out untouched,
+     *         scratchpad contents unspecified. A BigInt / Symbol count, or a
+     *         call after destroy() that reaches the ring (a valid p), throws
+     *         TypeError instead.
      */
     quantile(ringBuffer: RingBuffer, p: number, out: StatsOut, key?: string): StatsOut;
 
-    /** Drop the scratchpad reference. Subsequent calls are undefined behavior. */
+    /**
+     * Drop the scratchpad reference. Subsequent calls are undefined behavior,
+     * but a call that reads the ring throws TypeError.
+     */
     destroy(): void;
 }

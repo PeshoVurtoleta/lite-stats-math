@@ -184,7 +184,7 @@ For `n = 100`, `p = 0.99`: `idx = round(99 * 0.99) = round(98.01) = 98` -> the s
 
 | Arg | Type | Description |
 |---|---|---|
-| `capacity` | `number` | Scratchpad size. Must be >= the largest `count` any RingBuffer passed to `compute()` will hold. **Typically pass `ringBuffer.capacity`.** |
+| `capacity` | `number` | Scratchpad size. Must be >= the largest `count` any RingBuffer passed to `compute()` or `quantile()` will hold. **Typically pass `ringBuffer.capacity`.** |
 
 Throws `RangeError` if `capacity` is not a finite positive number.
 
@@ -194,7 +194,7 @@ Throws `RangeError` if `capacity` is not a finite positive number.
 |---|---|---|
 | `compute(ringBuffer, out)` | the `out` reference | Single-pass avg / min / max + p01 / p99. Mutates `out`. |
 | `quantile(ringBuffer, p, out, key?)` | the `out` reference | Single-quantile mode; `p` is clamped to [0, 1], and NaN or a non-number `p` writes NaN. Writes to `out[key]` (default `'quantile'`). Allocation-free with the default key (read `out.quantile`); see the custom-key note below. |
-| `destroy()` | `void` | Drop the scratchpad reference. Subsequent calls are undefined behavior. |
+| `destroy()` | `void` | Drop the scratchpad reference. Subsequent calls are undefined behavior, but a call that reads the ring throws `TypeError` (1.0.2: an instance whose ring returned 0 wrote zeros). `quantile()` with an invalid `p` after `destroy()` still writes NaN without reading the ring. |
 
 ### `out` shape
 
@@ -208,6 +208,8 @@ For `quantile`, pass any object -- the implementation only writes `out[key]`.
 
 **Custom `quantile` key.** A custom key costs 0 B/op while it is the only custom key used in the process. Once two or more distinct custom keys have been used (by any `StatsMath` instance), each custom-key call allocates one 16 B HeapNumber (a megamorphic keyed store boxes the double). For zero allocation use the default key and read `out.quantile`.
 
+**Custom key must be an ordinary own-property name.** On an `out` that inherits from `Object.prototype` (any `{}` literal), `'__proto__'` is not stored: the write hits the `Object.prototype` accessor, no own key is created and the value is dropped. On a null-prototype `out` it becomes an own key.
+
 **Zero sign.** On a window mixing `-0` and `+0`, a returned zero quantile may carry the other sign than 1.0.1 did. The value compares equal (`-0 === 0`).
 
 ---
@@ -216,10 +218,11 @@ For `quantile`, pass any object -- the implementation only writes `out[key]`.
 
 - **Empty or all-NaN window -> all output fields are zeroed.** `compute` will not leave stale values from a previous call. `quantile` zeroes only `out[key]`, except that a `p` of NaN or any non-number writes NaN to `out[key]` (even on an empty window).
 - **NaN is silently filtered.** `+-Infinity` passes through and will appear in `min` / `max` as expected.
+- **A window mixing `+Infinity` and `-Infinity` gives `avg` NaN** (`Infinity + -Infinity`); `min` is `-Infinity` and `max` is `+Infinity`.
 - **`compute` is single-pass over the data.** The NaN-compaction and avg/min/max accumulation share one loop; the two quantiles run on the already-compacted scratchpad without re-copying.
 - **Quantile clamping.** `p < 0` clamps to 0; `p > 1` clamps to 1; `-0` reads like 0. A `p` that is NaN or not a number (undefined, null, boolean, string, object, bigint) writes NaN to `out[key]` instead of throwing, checked before the ring is read. The library never throws on a bad `p`.
 - **Median-of-three quickselect, Hoare partition.** Linear on sorted, reverse-sorted, random and duplicate-heavy windows. The read-count gate (`test/quickselect.test.mjs`, n = 4096, p01 then p99 on one array) measures element reads per window element: constant 8.03n, sorted 4.04n, reverse 5.04n, levels16 6.22n, uniform 5.10n, frametime 5.47n. Version 1.0.1 aborts that gate at 20n on constant and levels16 (it was O(n^2) on duplicate-heavy windows). A median-of-three killer input is still O(n^2) -- see [How it works](#quantile-selection).
-- **Scratchpad capacity is fixed at construction.** It is never resized. If you pass a `RingBuffer` whose `count` exceeds the scratchpad size, the typed-array `set` will throw a `RangeError`. Always size the scratchpad to `ringBuffer.capacity`.
+- **Scratchpad capacity is fixed at construction.** It is never resized. For every ring, bounds-checking or not, the library throws `RangeError` when `copyTo` returns a count that is not an integer in [0, scratchpad length] (count > capacity, negative, NaN, undefined, null, Infinity, non-integer, numeric string, boolean). It is thrown after the copy: `out` is untouched and the scratchpad contents are unspecified. `-0` counts as 0 (empty window); a BigInt or Symbol count throws `TypeError`. The invalid-`p` check in `quantile` still runs first. 1.0.2 zeroed `out` on a null, negative, NaN or undefined count, coerced a numeric string, fraction or boolean to a window length (`"3"` and `2.5` read 3 samples, `true` read 1), read past the copy and wrote garbage on a count above capacity from a non-checking ring, and hung on Infinity. Always size the scratchpad to `ringBuffer.capacity`.
 - **`out` is mutated and returned.** The return value is a convenience for chaining; the same reference is mutated in-place.
 - **Hot-path zero-allocation.** `compute`, and `quantile` with the default key, read at the empty-loop floor (0.09-0.15 B/op new-space delta). `npm run torture` (24 retained-bytes lanes, worst under the 1 B/op budget; 24 GC-census lanes, 0 major / 0 minor GCs) gates this. Version 1.0.1 allocated 32 B per `compute` call and 16 B per `quantile` call on fractional-valued windows (HeapNumbers from the keyed store `out[key] = value`). A custom `quantile` key may allocate -- see the API reference.
 
@@ -266,11 +269,13 @@ How to read it:
 
 Provenance: 2026-12-06, Apple M4 Pro x 12, darwin-arm64, node v26.8.2, load1 2.12 (quiet-lock QUIET, baseline 1.34), K = 11 interleaved rounds, 1 run, StatsMath.js sha256 e2d21cc5, bench.mjs 7706ee8c, seed 0x9E3779B9, log RUN-20261206T061726Z.
 
+The speed cells above were measured on the 1.0.2 build (sha256 e2d21cc5). 1.0.3 adds a ring-count guard (a shift, two compares and one length read per call) on the end-to-end path; the cells were not re-measured on 1.0.3.
+
 ---
 
 ## Testing
 
-`npm test` runs 93 tests with `node:test` (no other framework): the 20 ported cases in `test/StatsMath.test.js`, `test/quickselect.test.mjs` (read-count gate), `test/parity.test.mjs` (parity against a golden cut from 1.0.1), `test/hygiene.test.mjs` (ASCII-only, bytes/op, retention), and `test/quantile-p.test.mjs` (48 cases: invalid p fails closed, clamp, -0 index, no ring read on an invalid p).
+`npm test` runs 166 tests with `node:test` (no other framework): the 20 ported cases in `test/StatsMath.test.js`, `test/quickselect.test.mjs` (read-count gate), `test/parity.test.mjs` (parity against a golden cut from 1.0.1), `test/hygiene.test.mjs` (ASCII-only, bytes/op, retention), `test/quantile-p.test.mjs` (48 cases: invalid p fails closed, clamp, -0 index, no ring read on an invalid p), `test/ring-count.test.mjs` (22 cases: the ring-count guard, a count that is not an integer in [0, capacity] throws), and `test/qa-boundary.test.mjs` (51 cases: boundary pins -- n 1-10 against a sorted oracle, capacity, +-Infinity, destroy, re-entrancy, mixed +-Infinity and `'__proto__'` pins; it imports the real `@zakkster/lite-ring-buffer`, a devDependency that is a local symlink inside the suite).
 
 `npm run torture` (`node --expose-gc --min-semi-space-size=1 --max-semi-space-size=1 test/torture.mjs`) runs lite-leak retention lanes (finalization authority, 4096 cycles, residual <= 16) and lite-gc-profiler retained-bytes and GC-census lanes, with must-fail controls C1 / C2 / C3, the must-pass control C2i, and the red-control runs `LITE_STATSMATH_TORTURE_LEAK=1` / `LITE_STATSMATH_TORTURE_LEAK=destroy` (each must exit 1). `npm run verify` = `npm test` + `npm run torture`. `npm run bench` runs the (unshipped) benchmark above.
 

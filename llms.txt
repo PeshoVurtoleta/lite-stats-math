@@ -35,10 +35,12 @@ stats.quantile(rb, 0.5, out, 'p50');
 
 - ESM only.
 - Scratchpad capacity is fixed at construction; size it to `ringBuffer.capacity`.
+- `compute` and `quantile` throw RangeError, for every ring, when `copyTo` returns a count that is not an integer in [0, scratchpad length] (count > capacity, negative, NaN, undefined, null, Infinity, non-integer, numeric string, boolean). Thrown after the copy: `out` untouched, scratchpad contents unspecified. -0 counts as 0; a BigInt / Symbol count throws TypeError. The invalid-`p` check in `quantile` runs first.
 - Empty or all-NaN window -> all output fields are zeroed (exception: `quantile` with a NaN or non-number `p` writes NaN to `out[key]`).
-- +-Infinity passes through min/max unchanged.
-- Quantile `p` is clamped to [0, 1] (-0 reads like 0) -- never throws; NaN or a non-number `p` writes NaN to `out[key]`, even on an empty window.
-- After `destroy()` the instance is unusable.
+- +-Infinity passes through min/max unchanged. A window mixing +Infinity and -Infinity gives avg NaN (min -Infinity, max +Infinity).
+- Quantile `p` is clamped to [0, 1] (-0 reads like 0) -- a bad `p` never throws; NaN or a non-number `p` writes NaN to `out[key]`, even on an empty window.
+- After `destroy()` the instance is unusable: a call that reads the ring throws TypeError (`quantile` with an invalid `p` still writes NaN without reading the ring).
+- The `quantile` key must be an ordinary own-property name; '__proto__' is not stored on an `out` that inherits from Object.prototype (the value is dropped; a null-prototype `out` gets an own key).
 
 ## Performance
 
@@ -46,8 +48,8 @@ stats.quantile(rb, 0.5, out, 'p50');
 - A custom `quantile` key is 0 B/op only while it is the only custom key used in the process; after 2 or more distinct custom keys, each custom-key call allocates one 16 B HeapNumber. For zero allocation use the default key and read `out.quantile`.
 - Quickselect read counts at n = 4096 (p01 then p99): constant 8.03n, sorted 4.04n, reverse 5.04n, levels16 6.22n, uniform 5.10n, frametime 5.47n; gated in `npm test`. Not adversary-safe (median-of-three killer input is O(n^2)).
 - On windows mixing -0 and +0 a zero quantile may carry the other sign than 1.0.1.
-- Speed table: see README Benchmark (REPORTED, one quiet run 2026-12-06, node v26.8.2): constant pair n = 4096: OLD 3415492 ns vs shipped 6943 ns; m3killer pair n = 4096: shipped 1213344 ns vs OLD 19611 ns (shipped loses).
-- Tests: `npm test` (93 tests), `npm run torture`, `npm run verify`.
+- Speed table: see README Benchmark (REPORTED, one quiet run 2026-12-06, node v26.8.2, measured on the 1.0.2 build; 1.0.3 adds a ring-count guard, cells not re-measured on 1.0.3): constant pair n = 4096: OLD 3415492 ns vs shipped 6943 ns; m3killer pair n = 4096: shipped 1213344 ns vs OLD 19611 ns (shipped loses).
+- Tests: `npm test` (166 tests), `npm run torture`, `npm run verify`.
 
 ## License
 

@@ -6,7 +6,7 @@
 //   --seed    xorshift32 seed, 1..2^32-1 (decimal or 0x hex). Default 0x9E3779B9.
 //   BENCH_FAULT=oracle  the shipped column skips its select: the oracle MUST exit 2 (ORACLE FAIL).
 //   BENCH_FAULT=slow    the SLOW column runs the plain shipped lane: the control MUST exit 2 (RUN VOID).
-//   BENCH_FAULT=killer  the self-check reads uniform data in place of m3killer: it MUST exit 2 (SELF-CHECK FAIL).
+//   BENCH_FAULT=killer  the 1.0.3 self-check rows read uniform data, not m3killer: it MUST exit 2 (SELF-CHECK FAIL).
 // Exit 0 = valid run. Exit 2 = void run (startup pin, oracle, read-count self-check or SLOW control failed).
 //
 // One op ("pair" lane) = what compute() does after compaction: copy the window into a Float32Array scratchpad,
@@ -14,6 +14,9 @@
 // Columns:
 //   OLD       bench/old-1.0.1.mjs: the 1.0.1 source (git 23cddb4), comment characters spelled in ASCII.
 //             Its sha256 is pinned below; the run is void if the file changes.
+//   (bench/old-1.0.3.mjs is not a column. It is the committed 1.0.3 source (git 86b5d39), the unguarded select
+//   the read-count self-check runs its m3killer rows on: the shipped select is the guarded build, which bounds
+//   the killer and so cannot prove the input kills. Its sha256 is pinned below too; a changed file voids the run.)
 //   shipped   ../StatsMath.js (its _quickSelect / compute).
 //   A/A       ../StatsMath.js?aa: a second module instance of the same file (noise twin). Outside
 //             0.90x-1.10x of shipped, the row is flagged NOISY.
@@ -23,10 +26,11 @@
 // FR_GUARD (Floyd-Rivest + 8n work budget -> median-of-medians) was declined in round 5 (ROADMAP section 1), not
 // benchmarked here: a re-derived Floyd-Rivest column waits for the round-6 minor.
 // Datasets (n = 64, 1024, 4096): uniform, sorted, reverse, constant, nearlyConst, levels16, frametime, m3killer
-// (McIlroy's antiqsort adversary run against the shipped median-of-three + sentinel-Hoare pair op).
+// (McIlroy's antiqsort adversary run against the unguarded median-of-three + sentinel-Hoare pair op, the 1.0.3 select).
 // Order of work: startup pin -> oracle (every dataset x column, then n = 2..40 x 50 reps x every k) ->
-// read-count self-check on the shipped code through a Proxy -> timing (K interleaved rounds, order reversed on
-// odd rounds, median + IQR) -> Markdown tables. The oracle also checks compute() (e2e OLD / shipped / A/A).
+// read-count self-check through a Proxy (m3killer rows on the 1.0.3 control, uniform row on the shipped code) ->
+// timing (K interleaved rounds, order reversed on odd rounds, median + IQR) -> Markdown tables. The oracle also
+// checks compute() (e2e OLD / shipped / A/A).
 // The harness allocates nothing in a timed loop (typed-array scratch, results and sinks; every candidate selector
 // is void or inlined). The e2e OLD column runs 1.0.1 compute(), which itself allocates 32 B/op on fractional
 // windows (two HeapNumbers from `out[key] = this._quickSelect(...)`); that cost is part of what e2e OLD measures.
@@ -37,6 +41,7 @@ import { readFileSync } from 'node:fs';
 import os from 'node:os';
 
 const OLD_SHA256 = '581993a3c501e8ff8ebc57cc404402df7ed815be9e89c0de62be8238347b6b33';
+const CTRL_SHA256 = '4a142c62ec58dd8dff9ae592367b0807a8df44a84b24cf31b8075c9fc351a842';
 const DEFAULT_SEED = 0x9E3779B9;
 const MAXN = 4096;
 const SIZES_FULL = [64, 1024, 4096];
@@ -50,13 +55,16 @@ const SMALL_REPS = 50;
 const AA_LO = 0.90;
 const AA_HI = 1.10;
 const SLOW_MIN = 1.5;
-// D2 read-count thresholds (reads per element over the p01 + p99 pair on the shipped code).
+// D2 read-count thresholds (reads per element over the p01 + p99 pair). The two KILL_MIN rows read the committed
+// 1.0.3 control (bench/old-1.0.3.mjs): they prove the m3killer INPUT is a real killer, which the shipped select
+// cannot show any more (the guarded build leaves the quadratic path early). UNIFORM_MAX reads the shipped code.
 const KILL_MIN_1024 = 100;
 const KILL_MIN_4096 = 500;
 const UNIFORM_MAX_4096 = 20;
 
 const URL_SELF = new URL('./bench.mjs', import.meta.url);
 const URL_OLD = new URL('./old-1.0.1.mjs', import.meta.url);
+const URL_CTRL = new URL('./old-1.0.3.mjs', import.meta.url);
 const URL_SHIP = new URL('../StatsMath.js', import.meta.url);
 
 // ---- preallocated state (module scope, typed arrays only on the timed path) -------------------------------
@@ -280,8 +288,9 @@ function makeAdversary(n) {
   return { val, pos, cmp, swap };
 }
 
-// Replays p2Part / the shipped pair op (select k1 over [0, n-1], then k2 over [0, n-1]) on element ids, asking
-// the adversary for every comparison in the same order and with the same operands as the real code.
+// Replays p2Part / the unguarded 1.0.3 pair op (select k1 over [0, n-1], then k2 over [0, n-1]) on element ids, asking
+// the adversary for every comparison in the same order and with the same operands as that code. The shipped (guarded)
+// select makes the same comparisons only until its work budget is spent.
 function buildM3Killer(n, k1, k2) {
   const { val, pos, cmp, swap } = makeAdversary(n);
   const part = (lo, hi) => {
@@ -457,8 +466,10 @@ function runOracle(cols, sizes, setsBySize, seed) {
     '; n = 2..' + SMALL_MAX_N + ' x ' + SMALL_REPS + ' reps x every k; ' + selects + ' selects)';
 }
 
-// ---- read-count self-check (D2): shipped code on a plain Array behind a counting Proxy -----------------------
-// Runs on a separate module instance (?selfcheck), so the timed instances never see a Proxy receiver.
+// ---- read-count self-check (D2): a select on a plain Array behind a counting Proxy ---------------------------
+// The m3killer rows count on the committed 1.0.3 control (unguarded); the uniform row and the REPORTED shipped
+// m3killer line count on the shipped code (the guarded build bounds the killer, so it cannot prove the input).
+// Both run on separate module instances (?selfcheck), so the timed instances never see a Proxy receiver.
 function countReads(Cls, src) {
   const n = src.length;
   const k1 = kLo(n);
@@ -578,26 +589,34 @@ async function main() {
   console.log('K: ' + K + ' interleaved rounds (order reversed on odd rounds); sizes: ' + sizes.join(', ') +
     '; mode: ' + (quick ? 'quick' : 'full') + '; fault: ' + (fault === '' ? 'none' : fault));
 
-  // Startup pin: the OLD file is loaded only after its sha256 matches.
+  // Startup pin: the OLD file and the 1.0.3 control are loaded only after their sha256 match.
   let shaOld = '';
+  let shaCtrl = '';
   let shaShip = '';
   try {
     shaOld = sha256(URL_OLD);
+    shaCtrl = sha256(URL_CTRL);
     shaShip = sha256(URL_SHIP);
   } catch (e) {
     return voidRun('STARTUP FAIL', 'cannot read a benched file: ' + e.message);
   }
   console.log('sha256 bench/bench.mjs: ' + sha256(URL_SELF));
   console.log('sha256 bench/old-1.0.1.mjs: ' + shaOld);
+  console.log('sha256 bench/old-1.0.3.mjs: ' + shaCtrl);
   console.log('sha256 StatsMath.js: ' + shaShip);
   if (shaOld !== OLD_SHA256) {
     return voidRun('STARTUP FAIL', 'bench/old-1.0.1.mjs sha256 ' + shaOld + ' != pinned ' + OLD_SHA256);
+  }
+  if (shaCtrl !== CTRL_SHA256) {
+    return voidRun('STARTUP FAIL', 'bench/old-1.0.3.mjs sha256 ' + shaCtrl + ' != pinned ' + CTRL_SHA256);
   }
   const mOld = await import(URL_OLD.href);
   const mShip = await import(URL_SHIP.href);
   const mAa = await import(URL_SHIP.href + '?aa');
   const mSelf = await import(URL_SHIP.href + '?selfcheck');
-  for (const [label, m] of [['old-1.0.1.mjs', mOld], ['StatsMath.js', mShip], ['StatsMath.js?aa', mAa], ['StatsMath.js?selfcheck', mSelf]]) {
+  const mCtrl = await import(URL_CTRL.href + '?selfcheck');
+  for (const [label, m] of [['old-1.0.1.mjs', mOld], ['StatsMath.js', mShip], ['StatsMath.js?aa', mAa], ['StatsMath.js?selfcheck', mSelf],
+    ['old-1.0.3.mjs?selfcheck', mCtrl]]) {
     const C = m.StatsMath;
     if (typeof C !== 'function' || typeof C.prototype._quickSelect !== 'function') {
       return voidRun('STARTUP FAIL', label + ': StatsMath.prototype._quickSelect missing');
@@ -623,25 +642,34 @@ async function main() {
   if (oracleMsg.startsWith('ORACLE FAIL')) return voidRun('RUN VOID', oracleMsg);
   console.log(oracleMsg);
 
-  // Read-count self-check on the shipped code (D2).
+  // Read-count self-check (D2): the m3killer rows on the 1.0.3 control, the uniform row on the shipped code.
   const checks = [
-    ['m3killer', 1024, '>=', KILL_MIN_1024],
-    ['m3killer', 4096, '>=', KILL_MIN_4096],
-    ['uniform', 4096, '<=', UNIFORM_MAX_4096],
+    ['1.0.3', mCtrl.StatsMath, 'm3killer', 1024, '>=', KILL_MIN_1024],
+    ['1.0.3', mCtrl.StatsMath, 'm3killer', 4096, '>=', KILL_MIN_4096],
+    ['shipped', mSelf.StatsMath, 'uniform', 4096, '<=', UNIFORM_MAX_4096],
   ];
   const selfFails = [];
-  for (const [name, n, op, lim] of checks) {
+  for (const [who, Cls, name, n, op, lim] of checks) {
     const data = fault === 'killer' && name === 'm3killer' ? 'uniform' : name;
-    const r = countReads(mSelf.StatsMath, setsBySize.get(n).get(data));
+    const r = countReads(Cls, setsBySize.get(n).get(data));
     const pass = r.ok && (op === '>=' ? r.perEl >= lim : r.perEl <= lim);
-    const line = 'self-check shipped ' + name + ' n=' + n + ': ' + r.perEl.toFixed(1) + ' reads/el (need ' + op + ' ' + lim +
+    const line = 'self-check ' + who + ' ' + name + ' n=' + n + ': ' + r.perEl.toFixed(1) + ' reads/el (need ' + op + ' ' + lim +
       (r.ok ? '' : '; WRONG RESULT') + ') ' + (pass ? 'PASS' : 'FAIL');
     console.log(line);
     if (!pass) selfFails.push(line);
   }
+  // REPORTED: the shipped select on the real m3killer input (never the fault swap). The count gates nothing and has
+  // no threshold. Fail closed on correctness only: a wrong select never prints as a plain number.
+  const rShip = countReads(mSelf.StatsMath, setsBySize.get(4096).get('m3killer'));
+  console.log('shipped m3killer n=4096: ' + rShip.perEl.toFixed(1) + ' reads/el (REPORTED, no threshold' +
+    (rShip.ok ? ')' : '; WRONG RESULT) FAIL'));
   if (selfFails.length > 0) {
     return voidRun('RUN VOID', 'SELF-CHECK FAIL (' + selfFails.length + ' of ' + checks.length +
-      '): the m3killer input no longer drives the shipped select, or uniform data costs too much');
+      '): the m3killer input no longer drives the 1.0.3 select (86b5d39 / 4a142c62), or uniform data costs too much' +
+      ' on the shipped select' + (rShip.ok ? '' : '; the shipped select also returned a WRONG result on m3killer n=4096'));
+  }
+  if (!rShip.ok) {
+    return voidRun('RUN VOID', 'SELF-CHECK FAIL: the shipped select returned a WRONG result on m3killer n=4096');
   }
 
   // Timing.

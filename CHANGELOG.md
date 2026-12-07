@@ -2,6 +2,32 @@
 
 Versions up to 1.0.1 predate this changelog.
 
+## [Unreleased]
+
+### Fixed
+
+- Quickselect worst case is bounded. `_quickSelect` charges every partition round the length of the range it scans against a work budget of `n * 2 * bitlen(n)` scanned elements (`bitlen(n) = 32 - Math.clz32(n)`); when the budget cannot pay for the next round, a cold heap select finishes on the range that is left. An input built against median-of-three (1.0.3 and earlier: O(n^2)) now costs O(n log n). Read count on the pinned killer window (`test/fixtures/m3killer-pair-4096.f32`, n = 4096, p01 then p99 on one array): 48.70 element reads per window element; the 1.0.3 build reads 1030.3 on the same window (DETERMINISTIC, node v26.8.2; `npm test` gates it below 60, `test/guard.test.mjs` G1).
+- `compute()` allocated 15.9 B per call in 1.0.3 on a fractional-valued median-of-three killer window: one boxed double per call from the old `_quickSelect` return value (measured on the pinned killer's +0.5 twin). `_quickSelect` now returns nothing and that path is gated under 1.0 B/op (DETERMINISTIC, `test/guard.test.mjs` G3, with an allocating control that must read at least 16 B/op).
+
+### Changed
+
+- `_quickSelect` returns nothing (it returned `arr[k]`); `compute()` and `quantile()` already read `scratchpad[idx]`. Anyone forking or calling `_quickSelect` must read `arr[k]` after the call.
+- The pivot rule, the partition and the public API are unchanged, and every output on the parity grid equals the 1.0.3 build's (DETERMINISTIC, `test/guard.test.mjs` G4: 63 of 63 grid rows, scratchpad bytes included).
+- Read-count gate (`test/quickselect.test.mjs`, n = 4096, p01 then p99 on one array): every row reads 2 elements fewer than on 1.0.3, whose return value was one counted read per select. Now: constant 8.03n, sorted 4.03n (1.0.3: 4.04n), reverse 5.04n, levels16 6.22n, uniform 5.10n, frametime 5.47n (DETERMINISTIC).
+- Zero sign: where the fallback runs and the selected rank lands on a zero of a window mixing -0 and +0, the zero may carry the other sign than in 1.0.3 (the values compare equal). REPORTED, not gated: seen on zero-mixed variants of the two pinned killer windows; the parity gate G4 is sign-exact on its 63 grid rows, where the fallback never runs, and compares the killer rows with the two zeros as equal.
+
+### Added
+
+- `test/guard.test.mjs` (13 tests; `npm test` runs 179): G1 read count on the pinned killer, G2 fallback oracle on a budget-zero twin of the build (10296 cases: n = 2..40, every k, plus sub-ranges), G3 bytes/op on the killer path, G4 parity against a golden cut from the 1.0.3 build (`test/golden/parity-86b5d39.json`, cut by `test/golden/cut-guard.mjs`). Each has a must-fail control; G1, G2 and G3 fail on the 1.0.3 build.
+- `test/fixtures/`: two pinned median-of-three killer windows (Float32, n = 4096), sha256-checked at load; a missing or changed file fails, it never skips.
+- `npm run torture`: lane `compute/killer/4096` in the retained-bytes and the GC-census phase (25 lanes each, was 24), and retention lane R3 (512 cycles of `compute()` on the killer window's +0.5 twin, so the cold fallback runs in every cycle; residual <= 16). Both leak switches trip R3 as well.
+
+### Documented
+
+- README, llms.txt and the typings describe the bounded worst case; "not adversary-safe" is gone. The README m3killer speed cells are kept as measurements of the 1.0.2 build, taken before the guard; they were not re-measured on the guarded build.
+- The README m3killer cells and the bench self-check figures (1030 / 262 reads per element) describe the unguarded select. `bench/bench.mjs` (not shipped, not part of `npm test` or `prepublishOnly`) is unchanged: its self-check still requires the shipped select to read at least 500 per element on m3killer at n = 4096 (100 at n = 1024), so `npm run bench` is expected to void its run on the guarded build (exit 2, `SELF-CHECK FAIL`, before any timing lane; expected from those thresholds, the bench was not run).
+- Warm-up: the zero-allocation figures are steady-state. In a fresh process the first calls allocate (nominal, not gated: on the order of 1 MB of new space for the first `compute()` on the pinned killer's +0.5 twin, n = 4096, the figure `test/guard.test.mjs` prints; less on smaller windows). The warm-up is per process, not per instance, and it is not new: the 1.0.3 build reads the same order in the same print.
+
 ## [1.0.3] - 2026-12-06
 
 ### Changed

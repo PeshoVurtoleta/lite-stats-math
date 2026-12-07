@@ -29,8 +29,10 @@ export interface StatsOut {
  * Single-pass mean / min / max with a NaN-filtering compaction step,
  * plus quantiles via insertion sort (n <= 8) or quickselect (median-of-three
  * pivot, Hoare partition that stops on equal elements: linear on sorted,
- * reverse-sorted and duplicate-heavy windows). Not adversary-safe: a
- * median-of-three killer input is still O(n^2).
+ * reverse-sorted and duplicate-heavy windows). Worst case bounded: the
+ * partition loop has a work budget of n * 2 * bitlen(n) scanned elements
+ * (bitlen(n) = 32 - Math.clz32(n)); when it runs out a heap select finishes,
+ * so a median-of-three killer input costs O(n log n), not O(n^2).
  */
 export class StatsMath {
     /**

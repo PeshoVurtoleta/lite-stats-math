@@ -28,7 +28,7 @@ stats.quantile(rb, 0.5, out, 'p50');
 
 - **Single-pass NaN-filtering compaction.** The hot loop reads samples from the scratchpad; if a value is NaN (`v !== v`) it is skipped, otherwise it is written back to the next compact slot AND accumulated into sum/min/max in the same iteration. Result: `count` finite samples in `scratchpad[0..count-1]` plus avg/min/max -- one pass.
 - **Caller-owned output object.** `out` is passed in and mutated in-place. `compute` writes five fields; `quantile` writes one field at the caller-specified key (NaN for a NaN or non-number `p`). No object literal returned; no allocation with the default key (custom keys: see Performance).
-- **Quantile selection.** For n <= 8: insertion sort (leaves the array sorted as a side benefit). For n > 8: quickselect with median-of-three pivot and a Hoare partition whose scans stop on equal elements -- linear on sorted, reverse-sorted and duplicate-heavy windows. NOT adversary-safe: a median-of-three killer input is still O(n^2) (introselect guard is an open ROADMAP item).
+- **Quantile selection.** For n <= 8: insertion sort (leaves the array sorted as a side benefit). For n > 8: quickselect with median-of-three pivot and a Hoare partition whose scans stop on equal elements -- linear on sorted, reverse-sorted and duplicate-heavy windows. Worst case bounded: the partition loop has a work budget of n * 2 * bitlen(n) scanned elements (bitlen(n) = 32 - Math.clz32(n)); when it runs out a cold heap select finishes, so any window, a median-of-three killer input included, costs O(n log n) (1.0.3 and earlier: O(n^2) on a killer).
 - **Nearest-rank quantile.** `idx = round((n - 1) * p)`. Stable for n >= 100; collapses to min/max for tiny n.
 
 ## Constraints
@@ -44,12 +44,12 @@ stats.quantile(rb, 0.5, out, 'p50');
 
 ## Performance
 
-- `compute` and `quantile` (default key) read at the empty-loop allocation floor (0.09-0.15 B/op); gated by `npm run torture` (24 retained-bytes lanes, worst under the 1 B/op budget; 24 GC-census lanes, 0 major / 0 minor). 1.0.1 allocated 32 B per `compute` and 16 B per `quantile` call on fractional-valued windows.
+- `compute` and `quantile` (default key) read at the empty-loop allocation floor (0.09-0.15 B/op); gated by `npm run torture` (25 retained-bytes lanes, worst under the 1 B/op budget; 25 GC-census lanes, 0 major / 0 minor). 1.0.1 allocated 32 B per `compute` and 16 B per `quantile` call on fractional-valued windows. Steady-state figures: in a fresh process the first calls are warm-up and allocate (nominal, not gated: on the order of 1 MB of new space for the first `compute()` on the pinned n = 4096 killer window's +0.5 twin; less on smaller windows). The warm-up is per process, not per instance.
 - A custom `quantile` key is 0 B/op only while it is the only custom key used in the process; after 2 or more distinct custom keys, each custom-key call allocates one 16 B HeapNumber. For zero allocation use the default key and read `out.quantile`.
-- Quickselect read counts at n = 4096 (p01 then p99): constant 8.03n, sorted 4.04n, reverse 5.04n, levels16 6.22n, uniform 5.10n, frametime 5.47n; gated in `npm test`. Not adversary-safe (median-of-three killer input is O(n^2)).
+- Quickselect read counts at n = 4096 (p01 then p99): constant 8.03n, sorted 4.03n, reverse 5.04n, levels16 6.22n, uniform 5.10n, frametime 5.47n; gated in `npm test` (DETERMINISTIC). Pinned median-of-three killer window, n = 4096: 48.70 reads per element, gated below 60 (`test/guard.test.mjs`); the 1.0.3 build reads 1030.3.
 - On windows mixing -0 and +0 a zero quantile may carry the other sign than 1.0.1.
-- Speed table: see README Benchmark (REPORTED, one quiet run 2026-12-06, node v26.8.2, measured on the 1.0.2 build; 1.0.3 adds a ring-count guard, cells not re-measured on 1.0.3): constant pair n = 4096: OLD 3415492 ns vs shipped 6943 ns; m3killer pair n = 4096: shipped 1213344 ns vs OLD 19611 ns (shipped loses).
-- Tests: `npm test` (166 tests), `npm run torture`, `npm run verify`.
+- Speed table: see README Benchmark (REPORTED, one quiet run 2026-12-06, node v26.8.2, measured on the 1.0.2 build, before the ring-count guard of 1.0.3 and before the worst-case guard; cells not re-measured since): constant pair n = 4096: OLD 3415492 ns vs the 1.0.2 build 6943 ns; m3killer pair n = 4096: the 1.0.2 build 1213344 ns vs OLD 19611 ns (the unguarded select loses; a pre-guard measurement, not the current select).
+- Tests: `npm test` (179 tests), `npm run torture`, `npm run verify`.
 
 ## License
 

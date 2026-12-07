@@ -6,24 +6,31 @@
 // Question it answers: is the guarded select (CAND = ../StatsMath.js) more than 5% slower than the 1.0.3 build
 // (CTRL = ./old-1.0.3.mjs, git 86b5d39, sha256 pinned below) on the windows the library is used on?
 //
-// Usage: node bench/release-check.mjs [--dry] [--fault cand|slow|oracle|fire] [--seed <uint32>] [--log <path>]
+// Usage: node bench/release-check.mjs [--dry] [--fault cand|slow|oracle|fire|demote] [--seed <uint32>] [--log <path>]
 //   (no flag)  the release run: K = 11, only on a QUIET host (QUIET_LOCK_HOST = quiet, set by the host quiet
 //              lock). Any other host exits 2 before any timing.
-//   --dry      any host, K = 5. The exit code is computed as in a release run, but the last output line starts
-//              "PRELIMINARY: no verdict".
+//   --dry      any host, K = 5. The exit code of a full dry run is computed as in a release run, but the last
+//              output line starts "PRELIMINARY: no verdict".
 //   --fault    teeth, each implies --dry:
 //                cand    the CAND lanes run reps + (reps >> 3) ops and are charged for reps -> must exit 1
 //                slow    the SLOW lane runs the op once                                      -> must exit 2
 //                oracle  the CAND lanes' expected values come from other data                -> must exit 2
 //                fire    the fire window is uniform data                                     -> must exit 2
+//                demote  every recipe-gated row is demoted as noisy, so no row is judged     -> must exit 2
+//                        (a full run only: with --part it is refused at startup, exit 2)
 //   --seed     xorshift32 seed of the timed windows, 1..2^32-1 (decimal or 0x hex). Default 0x9E3779B9.
 //   --log      everything printed also lands in this file (truncated at start).
 //   --part     q50 | compute | struct: one part in this process. From the command line only together with
 //              --dry. A release run is always the parent plus its three children: a child without --dry is
 //              accepted only when the environment variable RELEASE_CHECK_PARENT equals its parent pid AND
-//              `ps` shows that parent running this script.
-// Exit 0 = no judged gated row flagged. Exit 1 = at least one judged gated row flagged. Exit 2 = void run
-// (startup pin, host, oracle, fire proof, fire output, SLOW control, a non-finite statistic, a missing row).
+//              `ps` shows that parent running this script. A one-part run is never a verdict and does not judge
+//              the judged-row floor.
+// Judged row = a recipe-GATED row that is not demoted as noisy. Judged-row floor: a full run (the parent over
+// its three parts; release or --dry) with fewer than JUDGED_MIN = 45 of its 90 recipe-gated rows judged is void.
+// Exit 2 = void run (startup pin, host, oracle, fire proof, fire output, SLOW control, a non-finite statistic, a
+// missing row, the judged-row floor); it is decided first, so a void run with flagged rows exits 2.
+// Exit 1 = not void and at least one judged gated row flagged. Exit 0 = not void and no judged gated row flagged.
+// The last line of every run carries "J of G recipe-gated rows judged, D demoted as noisy".
 //
 // Shape: the parent checks the pins, prints the header and spawns three children in sequence, one per part
 // (one lane per process). Each child re-checks the pins, runs its part and hands its rows back on fd 3.
@@ -72,6 +79,9 @@ const SLOW_MIN = 1.5;
 // 'report' is the only setting: there is no command-line switch for it.
 const NOISY_ROWS = 'report';
 const AA_SPREAD_MAX = 0.05;
+// The judged-row floor of a FULL run: fewer than JUDGED_MIN judged rows (of its EXPECT_GATED recipe-gated rows)
+// is a void run. There is no command-line switch for it. A one-part run does not judge it.
+const JUDGED_MIN = 45;
 const FIRE_REQUIRE_Q50 = true;
 const FIRE_N = 4096;
 const FIRE_CTRL_REPS = 40;
@@ -85,7 +95,7 @@ const EXPECT_REPORTED = 66;
 const SIZES = [1024, 4096, 65536];
 const STRUCT_N = 1024;
 const PARTS = ['q50', 'compute', 'struct'];
-const FAULTS = ['cand', 'slow', 'oracle', 'fire'];
+const FAULTS = ['cand', 'slow', 'oracle', 'fire', 'demote'];
 const FLAGS = ['--dry', '--fault', '--seed', '--log', '--part'];
 const CHILD_ENV = 'RELEASE_CHECK_PARENT';
 const CHILD_FD = 3;
@@ -230,7 +240,8 @@ function didYouMean(arg, list) {
   return best === '' ? ' (valid: ' + list.join(', ') + ')' : ' (did you mean ' + best + '?)';
 }
 
-// Provenance: other node processes at >= 10% CPU (pid@%cpu), excluding this one.
+// Provenance: other node processes at >= 10% CPU (pid@%cpu), excluding this one and, in a child, the parent
+// that spawned it (the parent only waits for its child).
 function busyNode() {
   let text = '';
   try {
@@ -242,6 +253,7 @@ function busyNode() {
   for (const line of text.split('\n')) {
     const m = /^\s*(\d+)\s+([\d.]+)\s+(.*)$/.exec(line);
     if (m === null || Number(m[1]) === process.pid) continue;
+    if (m[1] === String(process.ppid) && process.env[CHILD_ENV] === m[1]) continue;
     const comm = m[3];
     const base = comm.slice(comm.lastIndexOf('/') + 1);
     if (base === 'node' && Number(m[2]) >= 10) hits.push(m[1] + '@' + m[2] + '%');
@@ -253,7 +265,7 @@ function busyNode() {
 function spawnedByThisScript() {
   if (process.env[CHILD_ENV] !== String(process.ppid)) return false;
   try {
-    const cmd = execFileSync('ps', ['-o', 'command=', '-p', String(process.ppid)], { encoding: 'utf8' });
+    const cmd = execFileSync('ps', ['-ww', '-o', 'command=', '-p', String(process.ppid)], { encoding: 'utf8' });
     return cmd.indexOf('release-check.mjs') !== -1;
   } catch {
     return false;
@@ -471,6 +483,8 @@ function fire(ctx) {
 }
 
 // ---- verdict rules (one place: the child prints with them, the parent decides with them) ---------------------
+// --fault demote: every recipe-gated row is demoted whatever its spread. Set once in main(), before any judge().
+let FAULT_DEMOTE = false;
 function judge(row) {
   const nums = [row.ctrlNs, row.iqrPct, row.cand, row.candLo, row.candHi, row.aaLo, row.aaHi, row.slow];
   let finite = row.recipe === CLS_GATED || row.recipe === CLS_REPORTED || row.recipe === CLS_TRANSITION;
@@ -478,12 +492,14 @@ function judge(row) {
   if (!(row.ctrlNs > 0)) finite = false;
   const spread = finite ? row.aaHi - row.aaLo : NaN;
   const recipeGated = row.recipe === CLS_GATED;
-  const noisy = recipeGated && NOISY_ROWS === 'report' && !(spread <= AA_SPREAD_MAX);
+  const bySpread = recipeGated && NOISY_ROWS === 'report' && !(spread <= AA_SPREAD_MAX);
+  const noisy = bySpread || (recipeGated && FAULT_DEMOTE);
   return {
     finite,
     spread,
     recipeGated,
     noisy,
+    byFault: noisy && !bySpread,
     judged: recipeGated && !noisy,
     cls: noisy ? CLS_NOISY : String(row.recipe),
     flag: row.candLo > FLAG_LO,
@@ -495,7 +511,8 @@ function rowLine(row, j) {
   return row.part.padEnd(8) + ('p' + row.pass).padEnd(3) + ('n=' + row.n).padEnd(8) + row.set.padEnd(12) + j.cls.padEnd(22) +
     ' CTRL ' + row.ctrlNs.toFixed(0).padStart(9) + ' ns (IQR ' + row.iqrPct.toFixed(1) + '%) | CAND ' + f3(row.cand) +
     ' [' + f3(row.candLo) + ' .. ' + f3(row.candHi) + '] | A/A [' + f3(row.aaLo) + ' .. ' + f3(row.aaHi) + '] | SLOW ' + row.slow.toFixed(2) +
-    (j.noisy ? ' | A/A spread ' + f3(j.spread) + ' > ' + AA_SPREAD_MAX : '') + (j.flag ? ' FLAG' : '') + (j.slowOk ? '' : ' CONTROL FAIL');
+    (j.byFault ? ' | demoted by --fault demote' : (j.noisy ? ' | A/A spread ' + f3(j.spread) + ' > ' + AA_SPREAD_MAX : '')) +
+    (j.flag ? ' FLAG' : '') + (j.slowOk ? '' : ' CONTROL FAIL');
 }
 function cell(row, j) {
   return rowLabel(row) + ': CAND ' + f3(row.cand) + ' [' + f3(row.candLo) + ' .. ' + f3(row.candHi) + '], A/A spread ' + f3(j.spread);
@@ -519,8 +536,9 @@ function tally(rows) {
       if (row.candLo > t.loMax) { t.loMax = row.candLo; t.loMaxAt = rowLabel(row); }
       if (j.flag) t.judgedFlag.push(cell(row, j));
     } else if (j.noisy) {
-      t.demoted.push(cell(row, j));
-      if (j.flag) t.demotedFlag.push(cell(row, j));
+      const how = j.byFault ? ' (demoted by --fault demote)' : '';
+      t.demoted.push(cell(row, j) + how);
+      if (j.flag) t.demotedFlag.push(cell(row, j) + how);
     } else if (j.flag) {
       t.reportedFlag.push(cell(row, j) + ' (' + j.cls + ')');
     }
@@ -628,11 +646,27 @@ function finish(ctx, results) {
   if (full && (t.rows !== EXPECT_ROWS || t.gated !== EXPECT_GATED || t.reported !== EXPECT_REPORTED)) {
     voids.push('row count ' + t.rows + ' / ' + t.gated + ' gated / ' + t.reported + ' reported is not ' + EXPECT_ROWS + ' / ' + EXPECT_GATED + ' / ' + EXPECT_REPORTED);
   }
+  // The judged-row floor: one more void reason, of a full run only. floor = 'part' (a one-part run: not
+  // judged), 'met' or 'tripped'. The parts' own exit codes know nothing of it.
+  let floor = 'part';
+  if (full) {
+    floor = t.judged >= JUDGED_MIN ? 'met' : 'tripped';
+    if (floor === 'tripped') {
+      voids.push('judged-row floor: ' + t.judged + ' of ' + t.gated + ' recipe-gated rows judged (' + t.demoted.length + ' demoted as noisy), need at least ' + JUDGED_MIN);
+    }
+  }
   say('');
   say('== final lines (' + (full ? 'all three parts' : 'part ' + ctx.part + ' only') + ') ==');
   say(t.rows + ' rows: ' + t.gated + ' gated, ' + t.reported + ' reported');
   say('(by recipe; a full run has ' + EXPECT_ROWS + ' = ' + EXPECT_GATED + ' + ' + EXPECT_REPORTED + ')');
-  say('recipe-gated rows: ' + t.judged + ' judged, ' + t.demoted.length + ' demoted as noisy (A/A spread > ' + AA_SPREAD_MAX + ')');
+  say('recipe-gated rows: ' + t.judged + ' judged, ' + t.demoted.length + ' demoted as noisy (A/A spread > ' + AA_SPREAD_MAX +
+    (FAULT_DEMOTE ? ', or by --fault demote' : '') + ')');
+  if (full) {
+    say('judged-row floor: need at least ' + JUDGED_MIN + ' of the ' + EXPECT_GATED + ' recipe-gated rows judged; ' + t.judged + ' judged: ' +
+      (floor === 'met' ? 'met' : 'NOT MET, the run is void'));
+  } else {
+    say('judged-row floor: not judged in a one-part run (at least ' + JUDGED_MIN + ' of ' + EXPECT_GATED + ' judged is decided only over all three parts of a full run)');
+  }
   sayList('demoted rows, REPORTED (noisy), cannot fail the check', t.demoted);
   sayList('flagged judged rows (CAND lo > ' + FLAG_LO + '; these fail the check)', t.judgedFlag);
   sayList('flagged demoted rows (information)', t.demotedFlag);
@@ -650,7 +684,11 @@ function finish(ctx, results) {
   say('load1 / load5 / load15 (end): ' + loads());
   say('other busy node (>= 10% CPU, end): ' + busyNode());
   const code = voids.length > 0 || childWorst === 2 ? 2 : (t.judgedFlag.length > 0 || childWorst === 1 ? 1 : 0);
-  return { code, flagged: t.judgedFlag.length, voids: voids.length };
+  return { code, flagged: t.judgedFlag.length, voids: voids.length, judged: t.judged, demoted: t.demoted.length, gated: t.gated, floor };
+}
+// What the last line gets when finish() did not run (a startup failure, an unexpected error, a child): no row.
+function endOf(code, child) {
+  return { code, child, flagged: 0, voids: 0, judged: 0, demoted: 0, gated: 0, floor: 'none' };
 }
 
 // ---- command line ------------------------------------------------------------------------------------------------
@@ -748,6 +786,9 @@ async function startup(opt, isChild) {
     say('  FLAG rule: a row is flagged when CAND lo > ' + FLAG_LO + ' (all three CAND instances more than 5% slower than CTRL). Only a judged gated row fails the check.');
     say('  NOISY_ROWS = \'' + NOISY_ROWS + '\', AA_SPREAD_MAX = ' + AA_SPREAD_MAX + ': a gated row whose three CTRL per-instance ratios spread hi - lo > ' + AA_SPREAD_MAX +
       ' is printed as REPORTED (noisy) and cannot fail the check.');
+    say('  JUDGED_MIN = ' + JUDGED_MIN + ': a judged row is a recipe-gated row that is not demoted as noisy. A full run (all three parts; release or --dry) with fewer than ' +
+      JUDGED_MIN + ' of its ' + EXPECT_GATED + ' recipe-gated rows judged is void (the judged-row floor): exit 2, never PASS, never FAIL.' +
+      (ctx.part === '' ? '' : ' This is a one-part run: it does not judge the floor.'));
     say('  FIRE_REQUIRE_Q50 = ' + FIRE_REQUIRE_Q50 + ': the fire proof needs the pair fixture (k = 41 then 4054 on one array) and the p50 fixture (k = 2048):');
     say('    CTRL >= ' + FIRE_CTRL_MIN + ' reads per element, CAND < ' + FIRE_CAND_MAX + ', every selected value exact. Then CTRL ' + FIRE_CTRL_REPS + ' x and CAND ' + FIRE_CAND_REPS +
       ' x { compute(pair); quantile(p50, 0.5) } per timed class.');
@@ -755,8 +796,12 @@ async function startup(opt, isChild) {
     say('  recipe: q50 and compute: n = ' + SIZES.join(', ') + ' x ' + NORMAL_SETS.length + ' sets; pass 1 GATED, FIRE, pass 2 REPORTED (transition), pass 3 GATED.');
     say('    struct: n = ' + STRUCT_N + ' x ' + STRUCT_SETS.join(', ') + '; pass 1 REPORTED; passes 2 and 3 saw2 + tri2 GATED; FIRE; pass 4 REPORTED (transition);');
     say('    pass 5 saw2 + tri2 GATED. A full run has ' + EXPECT_ROWS + ' rows = ' + EXPECT_GATED + ' gated + ' + EXPECT_REPORTED + ' reported.');
-    say('  exit: 2 = void (startup pin, host, oracle, fire, SLOW control, non-finite or missing row); 1 = a judged gated row is flagged; 0 = none.');
-    if (ctx.fault !== '') say('  fault ' + ctx.fault + ': a teeth run; expected exit ' + (ctx.fault === 'cand' ? '1' : '2') + '.');
+    say('  exit: 2 = void (startup pin, host, oracle, fire, SLOW control, non-finite or missing row, fewer than ' + JUDGED_MIN +
+      ' judged rows in a full run), decided first; 1 = not void and a judged gated row is flagged; 0 = not void and none is.');
+    if (ctx.fault !== '') {
+      say('  fault ' + ctx.fault + ': a teeth run; expected exit ' + (ctx.fault === 'cand' ? '1' : '2') + '.' +
+        (ctx.fault === 'demote' ? ' Every recipe-gated row is demoted whatever its A/A spread, so no row is judged and the judged-row floor voids the run.' : ''));
+    }
     say('');
   }
 
@@ -801,12 +846,17 @@ async function startup(opt, isChild) {
 let IS_CHILD = false;
 async function main(argv) {
   const opt = parseArgs(argv);
-  if (opt.error !== '') { say('STARTUP FAIL: ' + opt.error); return { code: 2, flagged: 0, child: false }; }
+  if (opt.error !== '') { say('STARTUP FAIL: ' + opt.error); return endOf(2, false); }
+  FAULT_DEMOTE = opt.fault === 'demote';
   const isChild = opt.part !== '' && spawnedByThisScript();
   IS_CHILD = isChild;
   if (opt.part !== '' && !opt.dry && !isChild) {
     say('STARTUP FAIL: --part needs --dry on the command line (a release run is the parent with its three parts)');
-    return { code: 2, flagged: 0, child: false };
+    return endOf(2, false);
+  }
+  if (FAULT_DEMOTE && opt.part !== '' && !isChild) {
+    say('STARTUP FAIL: --fault demote needs a full run (the judged-row floor it must trip is judged only over all three parts): drop --part');
+    return endOf(2, false);
   }
   if (opt.logPath !== '') {
     try {
@@ -814,20 +864,20 @@ async function main(argv) {
       LOG_FD = openSync(opt.logPath, 'a');
     } catch (e) {
       say('STARTUP FAIL: cannot open the log ' + opt.logPath + ': ' + e.message);
-      return { code: 2, flagged: 0, child: isChild };
+      return endOf(2, isChild);
     }
   }
   const ctx = await startup(opt, isChild);
   if (ctx.fail !== '') {
     say('STARTUP FAIL: ' + ctx.fail);
     if (isChild) writeAll(CHILD_FD, Buffer.from(JSON.stringify({ part: opt.part, rows: [], voids: ['part ' + opt.part + ': STARTUP FAIL: ' + ctx.fail], fired: false }), 'utf8'));
-    return { code: 2, flagged: 0, child: isChild };
+    return endOf(2, isChild);
   }
   if (isChild) {
     const res = runPart(ctx, ctx.part);
     say('# part ' + ctx.part + ' done: ' + res.rows.length + ' rows, exit code ' + res.code + ', load1 / load5 / load15 ' + loads());
     writeAll(CHILD_FD, Buffer.from(JSON.stringify(res), 'utf8'));
-    return { code: res.code, flagged: 0, child: true };
+    return endOf(res.code, true);
   }
   const results = [];
   if (ctx.part !== '') {
@@ -836,23 +886,29 @@ async function main(argv) {
     for (const part of PARTS) results.push(spawnPart(ctx, part));
   }
   const fin = finish(ctx, results);
-  return { code: fin.code, flagged: fin.flagged, child: false };
+  return { ...fin, child: false };
 }
 
 const ARGV = process.argv.slice(2);
 const DRYISH = ARGV.includes('--dry') || ARGV.includes('--fault');
-let END = { code: 2, flagged: 0, child: false };
+let END = endOf(2, false);
 try {
   END = await main(ARGV);
 } catch (e) {
-  END = { code: 2, flagged: 0, child: IS_CHILD };
+  END = endOf(2, IS_CHILD);
   try { say('RUN VOID: unexpected error: ' + (e && e.stack ? e.stack : String(e))); } catch { /* nothing left to write to */ }
 }
 if (SINK[0] === -1) say('');
 if (!END.child) {
-  const what = END.code === 0 ? 'no judged gated row flagged' : (END.code === 1 ? END.flagged + ' judged gated row(s) flagged' : 'run void');
-  if (DRYISH) say('PRELIMINARY: no verdict (dry run; the exit code ' + END.code + ' = ' + what + ' is computed as in a release run)');
-  else if (END.code === 2) say('NO VERDICT (exit 2): run void');
-  else say('VERDICT: ' + (END.code === 0 ? 'PASS' : 'FAIL') + ' (exit ' + END.code + '): ' + what);
+  const counts = '; ' + END.judged + ' of ' + END.gated + ' recipe-gated rows judged, ' + END.demoted + ' demoted as noisy';
+  const voidWhy = END.floor !== 'tripped' ? 'run void' :
+    'run void by the judged-row floor (need at least ' + JUDGED_MIN + ' judged)' + (END.voids > 1 ? ' and ' + (END.voids - 1) + ' other void reason(s)' : '');
+  const what = END.code === 0 ? 'no judged gated row flagged' : (END.code === 1 ? END.flagged + ' judged gated row(s) flagged' : voidWhy);
+  // A one-part run applies no judged-row floor: its line says so instead of "as in a release run".
+  const how = END.floor === 'part' ? 'is this part\'s own: the judged-row floor (at least ' + JUDGED_MIN + ' of ' + EXPECT_GATED + ' judged) is decided only in a full run' :
+    'is computed as in a release run';
+  if (DRYISH) say('PRELIMINARY: no verdict (dry run; the exit code ' + END.code + ' = ' + what + ' ' + how + ')' + counts);
+  else if (END.code === 2) say('NO VERDICT (exit 2): ' + voidWhy + counts);
+  else say('VERDICT: ' + (END.code === 0 ? 'PASS' : 'FAIL') + ' (exit ' + END.code + '): ' + what + counts);
 }
 process.exitCode = END.code;

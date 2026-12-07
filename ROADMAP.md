@@ -1,16 +1,16 @@
 # lite-stats-math -- ROADMAP
 
 Created 2026-12-04 (from the LiteUtils main session, on the maintainer's request) to hold the quickselect item
-below. Not shipped (package.json `files` is an explicit list without it). Current release: 1.0.2 (721d574, published 2026-12-06). 1.0.3: release prepared 2026-12-06 (fix commit 86b5d39); rulings R10-R15 and D1 in section 3.
+below. Not shipped (package.json `files` is an explicit list without it). Current release: 1.0.3 (bc73d75, published 2026-12-06; fix commit 86b5d39); rulings R10-R15, D1 and Q1 in section 3. Item 7 (worst-case guard): RULED 2026-12-07, planner next (section 1, "Item 7 research (2026-12-06 / 07)").
 
 ## 1. Quickselect: fix the O(n^2) duplicate case (next patch, 1.0.2)
 
 ### Status (2026-12-06)
 Landed at 70d829a ("fix: linear quickselect on duplicates, zero-alloc quantile stores"). 1.0.2 = proposal 2 (Hoare,
-median-of-three, unguarded) + the A-5 keyed-store fix + R8 / R8b / R9. Measured (CHANGELOG [Unreleased]): compute() 32 B/op and
+median-of-three, unguarded) + the A-5 keyed-store fix + R8 / R8b / R9. Measured (CHANGELOG [1.0.2]): compute() 32 B/op and
 quantile() 16 B/op on fractional windows in 1.0.1 -> default-key paths read at the empty-loop floor; custom keys box
 16 B/call once >= 2 distinct custom keys are used (documented). Unit-plan items 1-5 and 9 DONE (bench landed,
-FR_GUARD dropped per R7); item 6 dropped; item 7 (introselect guard) OPEN; item 8 DONE (RUN-20261206T061726Z).
+FR_GUARD dropped per R7); item 6 dropped; item 7 (introselect guard) OPEN at that date (RULED 2026-12-07: "Item 7 research" below); item 8 DONE (RUN-20261206T061726Z).
 Maintainer rulings 2026-12-06:
 - R1: vitest -> node:test (1:1 port; the 50 ms timing case replaced by the read-count gate).
 - R2: torture devDeps (lite-gc-profiler, lite-leak) via local suite symlinks in node_modules.
@@ -257,7 +257,9 @@ Claims that do NOT hold:
    median-of-three (m3killer: ~1019-1026 reads / comparisons per element, 1.15-1.2 ms per op at n = 4096). Round 4's
    INTRO cost 10-37%; round 5's guards on P2 cost up to 34% (P2_WORK / P2_STALL sorted 0.66x / 0.65x at 4096). The
    guard design that holds (round 5): 8n work budget -> cold, void, 3-way-DNF median-of-medians; cheap on the FR
-   path only. Not part of the 1.0.2 fix: 1.0.2 ships P2 unguarded unless the maintainer rules otherwise. OPEN
+   path only. Not part of the 1.0.2 fix: 1.0.2 ships P2 unguarded unless the maintainer rules otherwise. RULED 2026-12-07 (Q7-1 .. Q7-11), planner next: the ruled design is the
+   budget-only guard in "Item 7 research (2026-12-06 / 07)" below; the 8n budget of round 5 is not the design adopted
+   (without a pivot fix it fires on hump windows, see there).
 8. Speed numbers enter README / CHANGELOG only from a quiet-lock `run --strict` A/B of THIS cycle (interleaved,
    K rounds, must-fail SLOW control, integer PRNG); otherwise worded "expected".
 9. Benchmark + README (maintainer request 2026-12-04): a small `bench/` script (not in `files[]`) that reuses the
@@ -269,6 +271,144 @@ Claims that do NOT hold:
    RULED (maintainer, 2026-12-04): bundle with the 1.0.2 proposal-2 fix. Scheduling (maintainer, 2026-12-04): after
    the weekly usage reset on Saturday 2026-12-05, LiteUtils 1.4.0 development has the highest priority; this 1.0.2
    unit waits behind it. DONE (1.0.2: bench/ landed; README speed cells filled from RUN-20261206T061726Z)
+10. Pivot boost for hump / valley / sawtooth windows (new 2026-12-07, ruled Q7-9 (a)). These windows keep 1.0.3's cost
+   (about 1.5 * log2(n) * n at the middle quantiles); the guard of item 7 does not change it. The pivot boost (ADAPT9:
+   after a split that kept > 7/8 of its range, move three triple-medians so the next median-of-three picks the
+   ninther) fixes the read counts: at n = 65536, p50 reads per element 4.1 on hump, valley, sinehalf and saw2 (3.0 on
+   tri2) against 1.0.3's 28.2 on hump and 24.3 on valley (DETERMINISTIC; PROPOSAL 4.2). It costs quantile(0.5) 9-38% on
+   scan-heavy windows after it has fired (PRELIMINARY; 6-36% in the quiet strict run). RULED Q7-9 (a), "(a) New item,
+   research first (Recommended)": its own item; research rung R8 first = pre-register an "after it fired" sequence
+   with repeated blocks under `--strict`; a boost kept out of the inlined hot code in a shippable form; evidence so far
+   in PROPOSAL 4.2 and 4.8 (section 1, "Item 7 research (2026-12-06 / 07)"). NOT STARTED. No planner pass for it before
+   R8 is run and ruled.
+
+### Item 7 research (2026-12-06 / 07)
+Status: RULED 2026-12-07 (Q7-1 .. Q7-11), planner next. Research only; no tracked file was edited. Build under test:
+StatsMath.js at bc73d75 (v1.0.3), sha256 4a142c62. Provenance: Apple M4 Pro, 12 cores, node v26.8.2; integer PRNG
+xorshift32, seed 0x9E3779B9; R0-R4 2026-12-06T22:01Z-22:40Z under the quiet lock, host QUIET in every log header (load1
+1.03-2.22, baseline 1.34); R5 / R6 2026-12-06 23:06Z-23:41Z; R7 2026-12-07T01:02Z-01:03Z; R9 2026-12-07T02:17Z-02:18Z.
+Evidence under .handoff/research/item7/ (not shipped; INTAKE.md, PROGRESS.md, PROPOSAL.md sha256 527b9f30, RESULTS.md,
+logs/, cand/, killers/). Tiers: counts (element reads through a counting Proxy, the work model, B/op lanes) are
+DETERMINISTIC. Time ratios are STATISTICAL (3 module instances per column, K interleaved rounds, pooled median, oracle
+first, must-fail SLOW control) and each time below is labelled QUIET `--strict` (quiet host, run under `--strict`),
+QUIET non-strict (host QUIET in the log header, under the lock, not `--strict`) or PRELIMINARY (host not quiet). One
+host, one node: treat every ratio as PRELIMINARY for any public claim; nothing here enters README / llms.txt /
+CHANGELOG.
+
+Killers pinned (DETERMINISTIC; PROPOSAL 2): McIlroy's antiqsort built against the exact shipped `_quickSelect`. Reads
+per element for the whole op on 1.0.3, pair (p01 then p99) / p50 / uniform control: n = 1024 262.5 / 195.5 / 5.6 and
+4.1; n = 4096 1030.3 / 771.5 / 5.1 and 3.5; n = 16384 4102.0 / 3075.5 / 5.6 and 2.9. Quadratic (x4 per x4 n).
+compute() at n = 4096: 1.24-1.59 ms on the killer vs ~12.6 us on uniform (times, not counts: R0 / R2, QUIET non-strict). Pinned: killers/m3killer-{pair,p50}-{1024,
+4096}.f32 + killers/MANIFEST.json (sha256 prefixes pair-4096 3961b9f2a6590d3d, pair-1024 bd2d77fc4f891b57). The killer
+is fragile: rotated by one sample it reads 5.7 per element; 1% of the window swapped leaves 36.6.
+
+Natural windows (DETERMINISTIC; PROPOSAL 3): random windows never passed 6.07n of work in 1,237,000 selects (n = 9 ..
+65536, six distributions; work W = sum of partitioned range lengths). Windows with one rise and one fall (hump, valley,
+half sine) or two ramps (sawtooth) cost 1.0.3 about 1.5 * log2(n) * n at the middle quantiles: first / middle / last
+are (low, high, low), so the median of three is a low value. W / n at n = 1024 / 4096 / 16384 / 65536 / 262144: hump p50
+13.44 / 17.50 / 20.87 / 26.60 / 28.55; saw2 p50 13.82 / 17.77 / 21.76 / 25.75 / 29.75; uniform p50 2.79 / 2.39 / 1.98 /
+2.56 / 3.25. Not adversarial and not fragile (256 phases of sine / triangle / sawtooth: worst 21.84n at n = 16384). It
+decides the design: an 8n budget would fire on these windows with about all of the range left (638 of 27,648 selects),
+a 7/8 stall counter on 28% of them.
+
+The declined cost's cause is NOT isolated (PROPOSAL 4.1; both times R1, QUIET non-strict): the round-5 closure harness
+re-run reads P2_WORK 1.56x slower on sorted@4096 (K = 11, one run; 0-7% on six other sets), while the same S1 design
+in the shipped class shape (W8_MOM, K = 9, one run) reads 0.996 on that row. Code shape is a hypothesis; no
+single-factor test was run; round 4's INTRO (10-37%) was not re-run.
+
+After-it-fired cost of an inlined rare path on quantile(0.5) (PROPOSAL 4.7, 4.8 (1)-(3)). The pivot boost as built
+costs 9-38% on scan-heavy windows (sorted, constant, frametime) after it has fired (PRELIMINARY, R6; 6-36% in the QUIET
+strict run of 4.7), at n = 4096 as well as 65536, with the same element reads (DETERMINISTIC; PROPOSAL 4.7: identical
+across the four boost columns in all eight rows, and equal to 1.0.3 in six of them). It depends on the
+history of the process (H1 confirmed), not on n = 65536 and not on the 8n budget; compute() shows none (0.96-1.08, one
+noisy cell 0.857; PRELIMINARY). Trace (deterministic lines): all columns deoptimize `quantile` once at the boost
+condition; the slow column (A9W8_MOM) deoptimizes again inside the inlined `sort3` and then compiles `_quickSelect` as a
+separate top-tier function; the fast column (A9WL_HEAP, standard row order) does not. H3 (inlining shape) supported;
+H4 (initialiser) not the cause; H2 (tier) untested, the tier decoder was VOID; no disassembly, so why the recompiled
+shape runs the scan loops slower is unknown. The BIG variant (boost padded so it should not inline; a diagnostic, not a
+shippable form) is at parity at n = 65536 and keeps 4-9% at 4096 (PRELIMINARY).
+
+The measured guard WLF_HEAP (cand/WLF_HEAP.mjs sha256 17e51958; as measured in research, not implemented): work budget
+n * 2 * bitlen(n) as the loop bound, cold two-sided heap select after the loop, no pivot change, void `_quickSelect`.
+DETERMINISTIC: the pinned pair killer at n = 4096 reads 1030 -> 48.7 per element; own adversary at n = 256 / 1024 /
+4096 / 16384: pair 28.7 / 42.6 / 68.9 / 91.9, p50 20.2 / 23.7 / 27.9 / 32.0 (O(n log n), not linear); never fired on
+natural input measured (0 of 1.24M random selects, 0 of 27,648 structured selects); steady 0.000 B/op on the normal
+path and on its own killers (n = 4096, control 32 B/op); the first cold fallback op in a process allocates once, 0.44-0.56
+MB across the fallbacks measured, 0.46 MB for this one (a research figure, "nominal" until re-measured on the
+implemented code); `_quickSelect` bytecode 63 -> 146, source +1.9 kB. Time, normal windows in the standard row order:
+no row > 5% slower on all 3 instances in any quiet run (R1, QUIET non-strict: compute 1.003, q50 0.957; R4, QUIET
+`--strict`, n = 64 / 1024 / 4096: 0.977 / 0.957). compute() on its own killer at n = 4096: 104 us vs 1.24 ms; at 16384:
+667 us vs 19.5 ms (R2, K = 7, QUIET non-strict). It does not fix hump / valley / sawtooth windows: they keep
+1.0.3's read counts.
+
+The sorted@4096 second-block transition (QUIET `--strict`, R7; PROPOSAL 4.8 (5)): WLF_HEAP quantile(0.5), blocks 1 / 2 /
+3, without the fire 1.010 / 1.117 (1.014 .. 1.118) / 1.000 (0.990 .. 1.004); with the fallback fired after block one
+1.004 / 1.249 (1.220 .. 1.281) / 0.996 (0.996 .. 1.004). 1.0.3 itself reads 6850 -> 5333 -> 5212 ns over the three
+blocks (no fire), about 24% faster between block one and three; the candidate reaches the same speed one block later.
+The only row > 5% slower on all 3 instances is block two right after the fallback first fired. Reading the third block
+is post hoc (the run's own question was about the second block). The cause is unknown.
+
+The two R1 structured rows and R9. R1 structured batch (QUIET host, K = 7, NOT `--strict`; PROPOSAL 4.2, Q7-10):
+compute() WLF_HEAP saw2@1024 1.129 (1.088 .. 1.199; SHIP IQR 15.6%) and tri2@1024 1.140 (1.096 .. 1.161; SHIP IQR
+8.9%), both > 5% slower on all 3 instances; the quantile(0.5) lane has none (max 1.010); the same sets at n = 4096 /
+65536 read 1.049-1.078, not flagged. Three reviews missed these rows (RESULTS.md showed only the pooled ratio;
+PROGRESS "Handshake"). R9 (QUIET `--strict`, run ONCE, K = 11, 3 instances, compute(), n = 1024, blocks 1 / 2 / 3;
+PROPOSAL 4.9): tri2 block one 1.092 (1.069 .. 1.144), tripped; tri2 blocks two / three 1.035 (1.001 .. 1.088) / 1.018
+(1.013 .. 1.077), not flagged; saw2 1.002 / 1.066 / 1.053, not flagged in any block; valley 0.832 and 0.826 in blocks
+two and three; run median 0.997. Cause of the tri2 cost unknown (same reads as 1.0.3, no trace taken); not re-run;
+n = 1024 only.
+
+The two waivers. INTAKE's pre-registered kill rule ("a row > 5% slower on all 3 instances") tripped twice for the
+adopted guard and the maintainer waived both rows. Each is a post hoc reading rule (written after seeing the data).
+(1) Q7-1 (a) + Q7-7 (a): sorted@4096 in the block right after the fallback first fired (1.249, >= 1.220 on all 3
+instances); standing rule: the transition block is reported, not gated. (2) Q7-11 (a): tri2@1024 on the compute lane
+in the first block (R9: 1.092, >= 1.069 on all 3 instances); standing rule for saw2 and tri2 at n = 1024: block one
+reported, blocks two and three gated.
+
+Rulings (2026-12-07; the words are the option labels the maintainer selected, quoted from PROPOSAL 6 and PROGRESS
+"Handshake" / "R9"):
+
+| Q-id  | subject | the maintainer's words | what it rules |
+|-------|---------|------------------------|---------------|
+| Q7-1  | scope | "Waive, adopt" (asked: "Waive the one transitional row and adopt the budget-only guard, or hold the rule as written?") | adversary bound only (work budget + cold fallback, no pivot change); hump windows stay as in 1.0.3 and the pivot boost becomes its own item (Q7-9); the 5% row rule waived for the one transitional row (sorted@4096 right after the fallback first fired); reopened by R9 as Q7-11, stands |
+| Q7-2  | budget | "(a) n * 2 * bitlen(n) work (Recommended)" | n * 2 * bitlen(n) of work: never fired on any natural window measured; worst case O(n log n) (92 reads per element at 16384) |
+| Q7-3  | fallback | "(a) Heap select (Recommended)" | heap select; under an O(n log n) budget a linear fallback does not improve the bound; +1.9 kB source; native sort on a view is out (104 B/op) |
+| Q7-4  | `_quickSelect` return | "(a) Becomes void (Recommended)" | void; callers and tests already read arr[k] |
+| Q7-5  | cold-path first-call allocation | "(a) Accept, document (Recommended)" | accept 0.44-0.56 MB once, then 0 B/op, and document it as warm-up |
+| Q7-6  | small-window lookup table | "(a) Declined (Recommended)" | declined: measured slower at every size |
+| Q7-7  | gates | "(a) Transition reported (Recommended)" | the gates below; the block right after the last first-execution is a declared transition, reported, not gated |
+| Q7-8  | release vehicle | "(a) 1.0.4 patch (Recommended)" | 1.0.4 patch: no API change, same outputs, no pivot change |
+| Q7-9  | hump windows | "(a) New item, research first (Recommended)" | new ROADMAP item (10), research rung first |
+| Q7-10 | the two R1 structured rows | "(a) Re-time first (Recommended)" | one quiet `--strict` re-time of those rows before any planner pass; any row of that run (six structured sets x three blocks) > 5% slower on all 3 instances in any block reopens Q7-1; none in any block = the Q7-1 ruling stands (R9: one row did) |
+| Q7-11 | Q7-1 reopened by R9 | "(a) Adopt, second waiver (Recommended)" | Q7-1 = (a) stands; the kill rule is waived for tri2@1024 on the compute lane in the first block |
+
+Process rulings: "Run R0-R4 in one go"; "Yes, finish those"; "Hold for R6"; "Run it when quiet"; "Run it here
+now (Recommended)" (R9).
+Gates the planner must carry (Q7-7 (a), Q7-10 window list, Q7-11 (a)). DETERMINISTIC, each must fail on 1.0.3:
+read-count gate on the pinned pair killer at n = 4096 < 60n (1.0.3: 1030n; WLF_HEAP: 48.7n); only if a boost is
+adopted, hump and saw2 p50 at n = 4096 and 65536 < 10n (1.0.3: 17-28n); the existing 20n gates unchanged; B/op < 1.0
+on the killer path; the fallback oracle. ONE STATISTICAL release check on the code AS IMPLEMENTED: compute() and
+quantile(0.5) at n = 1024, 4096 and 65536 on the seven normal sets of PROPOSAL 4.1 plus saw2 and tri2 at n = 1024 on the
+compute lane; interleaved A/B against 1.0.3, 3 instances, no row > 5% slower on all of them, from a `--strict` run;
+the same rows again AFTER every rare path of the guard has executed (its fallback on a pinned killer), reading the
+SECOND block after the last first-execution (the block right after it is reported, not gated); saw2 and tri2 run three
+blocks before any rare path: block one reported, blocks two and three gated; after the rare path they are read like
+every other row.
+
+Open (none blocks the planner):
+1. Not reviewed: the ruling-quote lines (Q7-2 .. Q7-11) and v9's Q7-10 wording fixes. Reviewed: the R9 addendum.
+2. Every R6 time (4.8 (1)-(4)) is PRELIMINARY; 4.7's strict part, 4.8 (5) and 4.9 are QUIET.
+3. Causes unknown, all four: why 1.0.3 speeds up on sorted@4096 across repeated blocks (and on hump / valley at 1024
+   after block one); why tri2@1024 costs 9% in a first block with the same reads; why valley reads 0.83 later; why the
+   recompiled boost shape is slower (no disassembly; tier decoder VOID).
+4. frametime@65536 (and uniform / levels16 at 65536) on the q50 lane are unusable (1.0.3 spreads to 1.44).
+5. Strict compute() evidence for WLF_HEAP in the standard order stops at n = 4096; R9 ran n = 1024 only.
+6. VOID, not re-run: logs/r1-fin-q50.log, logs/r2-killer-q50.log. R6 P4 was not run.
+7. The v6 review text was never saved.
+8. RESULTS.md has no r9 section and its r1s table has no per-instance flag column.
+
+Next: the planner pass for the 1.0.4 patch (Q7-8 (a)); the coder burst is a separate session; the pivot boost is
+item 10 above.
 
 ## 2. Suite-law gaps seen while reading (not in scope of item 1; each needs its own decision)
 - Tests run on vitest (package.json devDependencies, `"test": "vitest run"`); suite law is `node:test` only. DONE in 1.0.2 (node:test, R1).
@@ -293,4 +433,5 @@ Claims that do NOT hold:
 - R15: `test/qa-boundary.test.mjs` uses the real `@zakkster/lite-ring-buffer` via a local suite symlink.
 - Decision (e): after `destroy()`, a call that reads the ring throws `TypeError`.
 - D1 (2026-12-06): 1.0.3 ships without a re-bench. The README / llms.txt speed cells stay the numbers measured on the 1.0.2 build (sha256 e2d21cc5), labelled as such; a quiet `run --strict` re-bench on the 1.0.3 build (section 1, item 8) stays deferred.
-- Item 7 (introselect guard, section 1) stays OPEN pending a research burst.
+- Q1 (2026-12-06): 1.0.3 ships as prepared. qa findings F1 (a count >= 2^32 throws `RangeError` in every case) and F2 (an object count that cannot be converted to a number or a string throws the conversion's own error) both fail closed; their doc sentences are fillers for a later patch.
+- Item 7 (introselect guard, section 1) stays OPEN pending a research burst. Research done and RULED 2026-12-07: section 1, "Item 7 research (2026-12-06 / 07)".

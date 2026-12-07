@@ -5,17 +5,24 @@
 // one with a control that MUST trip it (a gate that cannot fail proves nothing).
 //
 //   Phase 1 -- RETENTION (lite-leak), FINALIZATION AUTHORITY. 4096 cycles each of
+//   R1 and R2, 512 cycles of R3:
 //     R1: new StatsMath(64) -> compute() on a window holding NaN and +/-Infinity ->
 //         quantile() -> track the INSTANCE -> destroy().
 //     R2: same cycle, but every instance is HELD in a module array; destroy()
 //         must drop the scratchpad, so we track the instance's OLD scratchpad.
+//     R3: new StatsMath(4096) -> compute() on the pinned median-of-three killer
+//         window (the +0.5 twin, see PINNED FIXTURE) -> the instance is HELD and
+//         its OLD scratchpad tracked, as in R2 -> destroy(). On a build with the
+//         worst-case guard this window exhausts the select's work budget, so the
+//         cold heap-select fallback runs in every cycle: a cold path that kept
+//         the array it worked on (a module-level cache) would pin every pad.
 //     Every target is tracked OUTSIDE any lite-signal owner (getOwner() is
 //     undefined -> lite-leak arms NO auto-untrack) with a SHARED NOOP cleanup and
 //     a numeric tag that close over NOTHING (the held-value contract: a cleanup or
 //     tag capturing the target would defeat finalization and report clean while
 //     leaking). Finalization is the ONLY release path, so tracker.size() drains
 //     exactly when the target is collectable. We settle HARD (10 x gc() +
-//     setTimeout(15)) and gate the residual <= RES = 16 of 4096 with ZERO
+//     setTimeout(15)) and gate each residual <= RES = 16 (of 4096; of 512 for R3) with ZERO
 //     findings and ZERO warnings -- NOT size() === 0, because finalization is
 //     asynchronous and a straggler is honest noise, not a leak.
 //     NOTE: `findings=` is always 0 here -- no lite-leak kernels are registered,
@@ -27,13 +34,24 @@
 //     even when every target is pinned. That form is banned here.
 //
 //     RED CONTROLS (separate runs, must exit 1):
-//       LITE_STATSMATH_TORTURE_LEAK=1        pins every R1 instance -> R1 ~= 4096.
-//       LITE_STATSMATH_TORTURE_LEAK=destroy  skips destroy() in R2, so each held
-//                                            instance keeps its pad -> R2 ~= 4096.
+//       LITE_STATSMATH_TORTURE_LEAK=1        pins every R1 instance -> R1 ~= 4096,
+//                                            and every R3 scratchpad -> R3 ~= 512.
+//       LITE_STATSMATH_TORTURE_LEAK=destroy  skips destroy() in R2 and R3, so each held
+//                                            instance keeps its pad -> R2 ~= 4096,
+//                                            R3 ~= 512.
+//
+//   PINNED FIXTURE -- test/fixtures/m3killer-pair-4096.f32 (Float32 LE, n = 4096,
+//     integer-valued), read through a DataView with its sha256 checked at load; a
+//     missing file, a wrong hash or a wrong size is a hard FAIL (GATE fixture | FAIL,
+//     exit 1), never a skip. The lanes run on its +0.5 TWIN (every value + 0.5,
+//     checked exact as Float32): same order, so the same partitions, but fractional,
+//     so no value is Smi-representable.
 //
 //   Phase 2 -- ALLOC-RETAINED (lite-gc-profiler measureOps, stabilize:'deep').
-//     24 lanes = n {64, 1024, 4096} x data {uniform, sorted, levels16, constant}
-//     x {compute, quantile(0.99) with the default key}: retained bytes/op <= 1 and arrayBuffers growth
+//     25 lanes = 24 grid lanes, n {64, 1024, 4096} x data {uniform, sorted, levels16,
+//     constant} x {compute, quantile(0.99) with the default key}, + compute/killer/4096
+//     (compute() on the killer twin; its p99 select takes the cold fallback on a
+//     guarded build): retained bytes/op <= 1 and arrayBuffers growth
 //     0, on the lower of 2 measureOps windows (a one-off JIT / feedback retention
 //     lands in one window; a per-op retention lands in both). GC counts are NEVER
 //     gated on a sync measureOps summary (the observer only fires on an event-loop
@@ -42,16 +60,19 @@
 //     MUST fail both rules on the same minimum window.
 //
 //   Phase 3 -- GC-CENSUS (GcProfiler windows, awaited before every read). The
-//     same 24 lanes, each in its own window pair (warm ops/4, then 2 measured
+//     same 25 lanes, each in its own window pair (warm ops/4, then 2 measured
 //     windows, gc() + await before each). 1 MB semi-spaces are pinned, so one
 //     transient 16 B HeapNumber per op fills new space within ~65k ops and shows
 //     as scavenges: the census sees the TRANSIENT box the retained lane cannot.
 //     Gate: major = max over windows = 0, minor = min over windows = 0 (window 0
 //     may still run Maglev / baseline code -- printed, never floored on),
 //     maxPauseMs <= 4.
-//     BLIND SPOT: the 4 census lanes on constant data at n >= 1024 run only 4096
-//     ops per window (64 KB at 16 B/op, under one 1 MB semi-space), so they
-//     cannot see a 16 B/op box -- they count GCs only.
+//     BLIND SPOT: the 4 census lanes on constant data at n >= 1024 and the killer
+//     lane run only 4096 ops per window (64 KB at 16 B/op, under one 1 MB
+//     semi-space), so they cannot see a 16 B/op box -- they count GCs only. The
+//     killer lane's census sees a transient allocation only once 4096 ops fill
+//     the 1 MB semi-space (nominal 256 B per op); a box on the fallback path is
+//     test/guard.test.mjs's gate, not this file's.
 //     CONTROLS: C2 one megamorphic call site over 5 classes returning a[k] from
 //     fractional Float32 data (not inlined -> every return boxes) MUST fail;
 //     C2i the same site over integer data (Smi returns) MUST pass; C3 a gc()
@@ -120,7 +141,44 @@ if (typeof StatsMath !== 'function') {
     process.exit(1);
 }
 
+// ---- pinned fixture: the median-of-three killer, as its +0.5 twin (cold) ----------
+const KILLER_N = 4096;
+const KILLER_FILE = 'm3killer-pair-4096.f32';
+const KILLER_SHA = '3961b9f2a6590d3d2db0d916fc0db17bee55e4f82ca091d117344fba46c467a3';
+const KILLER_PATH = fileURLToPath(new URL('./fixtures/' + KILLER_FILE, import.meta.url));
+
+function fixtureFail(why) {
+    console.error('TORTURE: fixture ' + KILLER_PATH + ' -- ' + why);
+    console.log('GATE fixture | FAIL');
+    process.exit(1);
+}
+
+function loadKillerTwin() {
+    let buf = null;
+    try {
+        buf = readFileSync(KILLER_PATH);
+    } catch (e) {
+        fixtureFail('cannot read it (' + (e && e.code) + ')');
+    }
+    const sha = createHash('sha256').update(buf).digest('hex');
+    if (sha !== KILLER_SHA) fixtureFail('sha256 ' + sha + ' is not the pinned ' + KILLER_SHA);
+    if (buf.length !== 4 * KILLER_N) fixtureFail('size ' + buf.length + ' B, want ' + 4 * KILLER_N);
+    const dv = new DataView(buf.buffer, buf.byteOffset, buf.byteLength);
+    const twin = new Float32Array(KILLER_N);
+    for (let i = 0; i < KILLER_N; i++) {
+        const v = dv.getFloat32(4 * i, true);
+        const t = Math.fround(v + 0.5);
+        // Exact and fractional, or fail closed (NaN fails the first test).
+        if (t - 0.5 !== v || t === Math.floor(t)) fixtureFail('the +0.5 twin is not exact at index ' + i + ' (value ' + v + ')');
+        twin[i] = t;
+    }
+    return twin;
+}
+
+const KILLER_TWIN = loadKillerTwin();
+
 const CYCLES = 4096;
+const R3_CYCLES = 512;
 const RES = Math.max(16, (CYCLES / 1000) | 0); // 16
 const SIZES = [64, 1024, 4096];
 const DATASETS = ['uniform', 'sorted', 'levels16', 'constant'];
@@ -128,6 +186,7 @@ const OPS_RET = 4096;
 const WARM_RET = 512;
 const OPS_GC = 131072;
 const OPS_GC_SLOW = 4096; // constant data at n >= 1024: the 1.0.1 Lomuto partition is O(n^2) there
+const OPS_GC_KILLER = 4096; // the killer window: O(n^2) per op on a build without the guard (1.0.3)
 const OPS_BOX = 524288;   // 2^19
 const NOOP = function () {};
 const SINK = new Float64Array(4);
@@ -137,6 +196,8 @@ const warns = [];
 console.log('TORTURE module=' + MODULE_PATH + ' sha256=' + MODULE_SHA);
 console.log('TORTURE seed=0x' + (SEED >>> 0).toString(16) + ' leak=' + (LEAK === '' ? 'off' : LEAK) +
     ' execArgv=' + ARGV.join(' '));
+console.log('TORTURE fixture=' + KILLER_FILE + ' sha256=' + KILLER_SHA.slice(0, 16) + ' n=' + KILLER_N +
+    ' data=+0.5 twin (exact)');
 
 // ---- cold helpers -------------------------------------------------------------
 const RNG = new Uint32Array(1);
@@ -287,8 +348,29 @@ function cycleR2(i) {
     if (LEAK !== 'destroy') s.destroy();
 }
 
+// R3: the killer window. The instance is HELD (as in R2) and its OLD scratchpad is
+// tracked, so the pad is collectable only if destroy() dropped it AND the select
+// (its cold fallback included) kept no reference to the array it worked on.
+const KRING = new FakeRing(KILLER_TWIN);
+const HOLD3 = [];
+const trackR3 = createLeakTracker({
+    name: 'statsmath-torture-r3',
+    onWarning: (w) => warns.push('r3 ' + w.kind + ':' + w.reason),
+});
+
+function cycleR3(i) {
+    const s = new StatsMath(KILLER_N);
+    s.compute(KRING, ROUT);
+    HOLD3.push(s);
+    trackR3.track(s.scratchpad, NOOP, i);
+    if (LEAK === '1') PIN.push(s.scratchpad);
+    if (LEAK !== 'destroy') s.destroy();
+}
+
 for (let i = 0; i < CYCLES; i++) cycleR1(i);
 for (let i = 0; i < CYCLES; i++) cycleR2(i);
+const r3Oracle = oracleCheck('R3 killer', new StatsMath(KILLER_N), KRING, KILLER_TWIN, makeOut());
+for (let i = 0; i < R3_CYCLES; i++) cycleR3(i);
 
 for (let k = 0; k < 10; k++) {
     globalThis.gc();
@@ -297,19 +379,26 @@ for (let k = 0; k < 10; k++) {
 
 const r1 = trackR1.size();
 const r2 = trackR2.size();
-const findings = trackR1.audit().concat(trackR2.audit());
+const r3 = trackR3.size();
+const findings = trackR1.audit().concat(trackR2.audit(), trackR3.audit());
 const held = HOLD.length;
-const retentionOk = r1 <= RES && r2 <= RES && findings.length === 0 && warns.length === 0;
+const held3 = HOLD3.length;
+const retentionOk = r1 <= RES && r2 <= RES && r3 <= RES && r3Oracle && held3 === R3_CYCLES &&
+    findings.length === 0 && warns.length === 0;
 console.log('GATE retention r1=' + r1 + '/' + RES + ' r2=' + r2 + '/' + RES + ' (held ' + held +
+    ') r3=' + r3 + '/' + RES + ' (held ' + held3 + ', killer oracle=' + r3Oracle +
     ') findings=' + findings.length + ' warnings=' + warns.length + ' | ' + (retentionOk ? 'ok' : 'FAIL'));
 if (!retentionOk) {
     if (r1 > RES) FAILS.push('R1 residual ' + r1 + ' > ' + RES + ' -- a destroyed instance outlived destroy()');
     if (r2 > RES) FAILS.push('R2 residual ' + r2 + ' > ' + RES + ' -- destroy() did not release the scratchpad');
+    if (r3 > RES) FAILS.push('R3 residual ' + r3 + ' > ' + RES + ' -- a scratchpad that ran the killer window outlived destroy()');
+    if (held3 !== R3_CYCLES) FAILS.push('R3 ran ' + held3 + ' cycles, want ' + R3_CYCLES);
     for (const f of findings) FAILS.push('finding ' + f.kind + ':' + f.reason);
     for (const w of warns) FAILS.push('warning ' + w);
 }
 PIN.length = 0;
 HOLD.length = 0;
+HOLD3.length = 0;
 
 // ---- lanes ------------------------------------------------------------------------
 const LANES = [];
@@ -322,7 +411,11 @@ for (const n of SIZES) {
     }
 }
 
+// Lane 25, after the grid so the grid lanes keep their order: compute() on the killer twin.
+LANES.push({ name: 'compute/killer/' + KILLER_N, kind: 'compute', n: KILLER_N, d: 'killer', src: KILLER_TWIN });
+
 function laneOps(lane) {
+    if (lane.d === 'killer') return OPS_GC_KILLER;
     return lane.d === 'constant' && lane.n >= 1024 ? OPS_GC_SLOW : OPS_GC;
 }
 
@@ -518,7 +611,7 @@ const fp = captureFingerprint();
 const ok = FAILS.length === 0 && retentionOk && retainedOk && censusOk && controlsOk;
 console.log('GATE controls C1=' + c1Flagged + ' C2=' + c2Flagged + ' C2i=' + c2iClean + ' C3=' + c3Flagged +
     ' | ' + (controlsOk ? 'ok' : 'FAIL'));
-console.log('GATE leak=size ' + (r1 + r2) + '/' + (2 * RES) + ' findings=' + findings.length +
+console.log('GATE leak=size ' + (r1 + r2 + r3) + '/' + (3 * RES) + ' findings=' + findings.length +
     ' warnings=' + warns.length +
     ' | gc major=' + gMajor + ' minor=' + gMinor + ' maxMs=' + gMaxMs.toFixed(2) +
     ' | alloc=' + Math.max(0, Math.round(worstRetained)) + ' B/op' +

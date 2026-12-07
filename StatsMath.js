@@ -44,6 +44,76 @@
  */
 function ringCountError(count, len) { return new RangeError(`LiteStatsMath: ring count must be an integer in [0, ${len}] (got ${count})`); }
 
+
+/**
+ * Cold path (called only by coldSelect; not exported): max-heap sift-down over
+ * arr[base .. base + m - 1], heap index s -> arr[base + s]. Sinks the value at
+ * heap index s until neither child is larger. Takes the array and three Smi
+ * integers and returns nothing, so no double crosses the call.
+ */
+function siftMax(arr, base, s, m) {
+    const v = arr[base + s];
+    for (;;) {
+        let c = 2 * s + 1;
+        if (c >= m) break;
+        if (c + 1 < m && arr[base + c + 1] > arr[base + c]) c++;
+        if (!(arr[base + c] > v)) break;
+        arr[base + s] = arr[base + c];
+        s = c;
+    }
+    arr[base + s] = v;
+}
+/**
+ * Cold path (called only by coldSelect; not exported): min-heap sift-down, the
+ * mirror of siftMax -- heap index s -> arr[top - s], so the heap occupies
+ * arr[top - m + 1 .. top] with its root at arr[top]. Same contract as siftMax:
+ * the array and three Smi integers in, nothing out.
+ */
+function siftMin(arr, top, s, m) {
+    const v = arr[top - s];
+    for (;;) {
+        let c = 2 * s + 1;
+        if (c >= m) break;
+        if (c + 1 < m && arr[top - c - 1] < arr[top - c]) c++;
+        if (!(arr[top - c] < v)) break;
+        arr[top - s] = arr[top - c];
+        s = c;
+    }
+    arr[top - s] = v;
+}
+
+/**
+ * Cold path: heap select, the fallback `_quickSelect` calls when its work budget
+ * runs out. Not exported. Puts the k-th smallest of arr[left..right] at arr[k] with
+ * arr[left..k-1] <= arr[k] <= arr[k+1..right]. O(m log h), m = right - left + 1,
+ * h = min(k - left, right - k) + 1: a heap of the h elements on the side nearer k
+ * (a max-heap at arr[left..k], or a min-heap at arr[k..right]), then one scan of
+ * the other side.
+ * Same preconditions as `_quickSelect` (no NaN in the range, left <= k <= right).
+ * Takes the array and three Smi integers and returns nothing: no double crosses a
+ * call, and the selection runs in place on the caller's array (no allocation in
+ * this code). The first window that exhausts the budget executes these three
+ * functions for the first time, so the engine compiles them then: a one-time
+ * warm-up, not a per-call cost.
+ */
+function coldSelect(arr, left, right, k) {
+    if (k - left <= right - k) {
+        const m = k - left + 1;
+        for (let s = (m >>> 1) - 1; s >= 0; s--) siftMax(arr, left, s, m);
+        for (let i = k + 1; i <= right; i++) {
+            if (arr[i] < arr[left]) { const t = arr[i]; arr[i] = arr[left]; arr[left] = t; siftMax(arr, left, 0, m); }
+        }
+        const t = arr[left]; arr[left] = arr[k]; arr[k] = t;
+    } else {
+        const m = right - k + 1;
+        for (let s = (m >>> 1) - 1; s >= 0; s--) siftMin(arr, right, s, m);
+        for (let i = k - 1; i >= left; i--) {
+            if (arr[i] > arr[right]) { const t = arr[i]; arr[i] = arr[right]; arr[right] = t; siftMin(arr, right, 0, m); }
+        }
+        const t = arr[right]; arr[right] = arr[k]; arr[k] = t;
+    }
+}
+
 export class StatsMath {
     /**
      * @param {number} capacity scratchpad size; must be >= the largest count
@@ -182,18 +252,30 @@ export class StatsMath {
     }
 
     /**
-     * Hoare quickselect: places the k-th smallest value at arr[k] and returns it.
+     * Hoare quickselect with a work budget: places the k-th smallest value of
+     * arr[left..right] at arr[k]. Returns nothing; callers read arr[k].
+     * Postcondition: arr[left..k-1] <= arr[k] <= arr[k+1..right].
+     * Budget: n * 2 * bitlen(n) scanned elements, with n = right - left + 1 and
+     * bitlen(n) = 32 - Math.clz32(n). Every partition round is charged the length
+     * of the range it scans. When the budget cannot pay for the next round, the
+     * cold heap-select fallback (coldSelect) finishes the selection on the range
+     * that is left, so the worst case is O(n log n) instead of O(n^2). On the
+     * pinned median-of-three killer at n = 4096 (ranks 41 then 4054, the two
+     * selects of compute()) that is 48.7 element reads per element, against 1030
+     * without the budget (a deterministic read count, not a timing).
      * Preconditions (callers guarantee them; no checks on this hot path):
      *  - arr[left..right] holds no NaN (compute() / quantile() compact first);
      *  - left <= k <= right.
      */
     _quickSelect(arr, left, right, k) {
-        while (left < right) {
+        const n = right - left + 1;
+        let work = n * 2 * (32 - Math.clz32(n));
+        while (left < right && (work -= right - left + 1) >= 0) {
             const j = this._partition(arr, left, right);
             if (k <= j) right = j;
             else left = j + 1;
         }
-        return arr[k];
+        if (left < right) coldSelect(arr, left, right, k);
     }
 
     /**
@@ -202,8 +284,10 @@ export class StatsMath {
      * stop inside the range with no bounds checks. Returns j with left <= j < right,
      * every arr[left..j] <= pivot <= every arr[j+1..right]; both sides strictly
      * shrink, and a constant window splits in the middle (O(n) select).
-     * Sorted and reverse-sorted input are protected; it is NOT safe against an
-     * adversary (a median-of-three killer input still costs O(n^2)).
+     * Sorted and reverse-sorted input are protected. The partition alone is NOT
+     * safe against an adversary: on a median-of-three killer input it still splits
+     * badly round after round. The worst-case guard leaves it unchanged; the
+     * O(n log n) bound comes from `_quickSelect`'s work budget, not from here.
      */
     _partition(arr, left, right) {
         const mid = (left + right) >>> 1;

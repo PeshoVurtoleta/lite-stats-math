@@ -1,7 +1,7 @@
 # lite-stats-math -- ROADMAP
 
 Created 2026-12-04 (from the LiteUtils main session, on the maintainer's request) to hold the quickselect item
-below. Not shipped (package.json `files` is an explicit list without it). Current release: 1.0.3 (bc73d75, published 2026-12-06; fix commit 86b5d39); rulings R10-R15, D1 and Q1 in section 3. Item 7 (worst-case guard): RULED 2026-12-07, planner next (section 1, "Item 7 research (2026-12-06 / 07)").
+below. Not shipped (package.json `files` is an explicit list without it). Current release: 1.0.3 (bc73d75, published 2026-12-06; fix commit 86b5d39); rulings R10-R15, D1 and Q1 in section 3. Item 7 (worst-case guard): RULED 2026-12-07, implemented 2026-12-07 (planned in .handoff/PLAN-1.0.4-item7.md; code + tests a24cca4, docs c4be592; the bench control, the bench self-check change and bench/release-check.mjs are the 1.0.4 cycle's bench unit); open before the 1.0.4 release: the ONE release-gating run of bench/release-check.mjs (R1), then the release (section 1, "Item 7 research (2026-12-06 / 07)").
 
 ## 1. Quickselect: fix the O(n^2) duplicate case (next patch, 1.0.2)
 
@@ -10,7 +10,7 @@ Landed at 70d829a ("fix: linear quickselect on duplicates, zero-alloc quantile s
 median-of-three, unguarded) + the A-5 keyed-store fix + R8 / R8b / R9. Measured (CHANGELOG [1.0.2]): compute() 32 B/op and
 quantile() 16 B/op on fractional windows in 1.0.1 -> default-key paths read at the empty-loop floor; custom keys box
 16 B/call once >= 2 distinct custom keys are used (documented). Unit-plan items 1-5 and 9 DONE (bench landed,
-FR_GUARD dropped per R7); item 6 dropped; item 7 (introselect guard) OPEN at that date (RULED 2026-12-07: "Item 7 research" below); item 8 DONE (RUN-20261206T061726Z).
+FR_GUARD dropped per R7); item 6 dropped; item 7 (introselect guard) OPEN at that date (RULED 2026-12-07: "Item 7 research" below; since implemented, see "Item 7 research" status); item 8 DONE (RUN-20261206T061726Z).
 Maintainer rulings 2026-12-06:
 - R1: vitest -> node:test (1:1 port; the 50 ms timing case replaced by the read-count gate).
 - R2: torture devDeps (lite-gc-profiler, lite-leak) via local suite symlinks in node_modules.
@@ -257,7 +257,7 @@ Claims that do NOT hold:
    median-of-three (m3killer: ~1019-1026 reads / comparisons per element, 1.15-1.2 ms per op at n = 4096). Round 4's
    INTRO cost 10-37%; round 5's guards on P2 cost up to 34% (P2_WORK / P2_STALL sorted 0.66x / 0.65x at 4096). The
    guard design that holds (round 5): 8n work budget -> cold, void, 3-way-DNF median-of-medians; cheap on the FR
-   path only. Not part of the 1.0.2 fix: 1.0.2 ships P2 unguarded unless the maintainer rules otherwise. RULED 2026-12-07 (Q7-1 .. Q7-11), planner next: the ruled design is the
+   path only. Not part of the 1.0.2 fix: 1.0.2 ships P2 unguarded unless the maintainer rules otherwise. RULED 2026-12-07 (Q7-1 .. Q7-11), implemented 2026-12-07 (planned in .handoff/PLAN-1.0.4-item7.md; code + tests a24cca4, docs c4be592; the bench control, the bench self-check change and bench/release-check.mjs are the 1.0.4 cycle's bench unit); open before the 1.0.4 release: the ONE release-gating run of bench/release-check.mjs (R1), then the release: the ruled design is the
    budget-only guard in "Item 7 research (2026-12-06 / 07)" below; the 8n budget of round 5 is not the design adopted
    (without a pivot fix it fires on hump windows, see there).
 8. Speed numbers enter README / CHANGELOG only from a quiet-lock `run --strict` A/B of THIS cycle (interleaved,
@@ -283,7 +283,7 @@ Claims that do NOT hold:
    R8 is run and ruled.
 
 ### Item 7 research (2026-12-06 / 07)
-Status: RULED 2026-12-07 (Q7-1 .. Q7-11), planner next. Research only; no tracked file was edited. Build under test:
+Status: RULED 2026-12-07 (Q7-1 .. Q7-11). Research only; no tracked file was edited (that describes the research burst). Implementation: implemented 2026-12-07 (planned in .handoff/PLAN-1.0.4-item7.md; code + tests a24cca4, docs c4be592; the bench control, the bench self-check change and bench/release-check.mjs are the 1.0.4 cycle's bench unit); open before the 1.0.4 release: the ONE release-gating run of bench/release-check.mjs (R1), then the release. Build under test:
 StatsMath.js at bc73d75 (v1.0.3), sha256 4a142c62. Provenance: Apple M4 Pro, 12 cores, node v26.8.2; integer PRNG
 xorshift32, seed 0x9E3779B9; R0-R4 2026-12-06T22:01Z-22:40Z under the quiet lock, host QUIET in every log header (load1
 1.03-2.22, baseline 1.34); R5 / R6 2026-12-06 23:06Z-23:41Z; R7 2026-12-07T01:02Z-01:03Z; R9 2026-12-07T02:17Z-02:18Z.
@@ -328,7 +328,7 @@ H4 (initialiser) not the cause; H2 (tier) untested, the tier decoder was VOID; n
 shape runs the scan loops slower is unknown. The BIG variant (boost padded so it should not inline; a diagnostic, not a
 shippable form) is at parity at n = 65536 and keeps 4-9% at 4096 (PRELIMINARY).
 
-The measured guard WLF_HEAP (cand/WLF_HEAP.mjs sha256 17e51958; as measured in research, not implemented): work budget
+The measured guard WLF_HEAP (cand/WLF_HEAP.mjs sha256 17e51958; as measured in research; the shipped guard was implemented afterwards, see the Status line above): work budget
 n * 2 * bitlen(n) as the loop bound, cold two-sided heap select after the loop, no pivot change, void `_quickSelect`.
 DETERMINISTIC: the pinned pair killer at n = 4096 reads 1030 -> 48.7 per element; own adversary at n = 256 / 1024 /
 4096 / 16384: pair 28.7 / 42.6 / 68.9 / 91.9, p50 20.2 / 23.7 / 27.9 / 32.0 (O(n log n), not linear); never fired on
@@ -394,6 +394,9 @@ the same rows again AFTER every rare path of the guard has executed (its fallbac
 SECOND block after the last first-execution (the block right after it is reported, not gated); saw2 and tri2 run three
 blocks before any rare path: block one reported, blocks two and three gated; after the rare path they are read like
 every other row.
+STATISTICAL host: none hosted; local `--strict` run (Q7-7 (a)). R1 command:
+`node ~/.claude/hooks/quiet-lock.mjs run --strict "lite-stats-math 1.0.4 release-check" -- node bench/release-check.mjs --log .handoff/evidence/release-check-<UTC>.log`
+Reading rule: exit 75 / 76 / the check's own 2 = no verdict (never re-run for a 0); exit 1 is a verdict and goes to the maintainer; that log is the only source of timing numbers for CHANGELOG / README.
 
 Open (none blocks the planner):
 1. Not reviewed: the ruling-quote lines (Q7-2 .. Q7-11) and v9's Q7-10 wording fixes. Reviewed: the R9 addendum.
@@ -407,7 +410,7 @@ Open (none blocks the planner):
 7. The v6 review text was never saved.
 8. RESULTS.md has no r9 section and its r1s table has no per-instance flag column.
 
-Next: the planner pass for the 1.0.4 patch (Q7-8 (a)); the coder burst is a separate session; the pivot boost is
+Next (written before implementation; planned and implemented since, see the Status line): the planner pass for the 1.0.4 patch (Q7-8 (a)); the coder burst is a separate session; the pivot boost is
 item 10 above.
 
 ## 2. Suite-law gaps seen while reading (not in scope of item 1; each needs its own decision)
@@ -434,4 +437,4 @@ item 10 above.
 - Decision (e): after `destroy()`, a call that reads the ring throws `TypeError`.
 - D1 (2026-12-06): 1.0.3 ships without a re-bench. The README / llms.txt speed cells stay the numbers measured on the 1.0.2 build (sha256 e2d21cc5), labelled as such; a quiet `run --strict` re-bench on the 1.0.3 build (section 1, item 8) stays deferred.
 - Q1 (2026-12-06): 1.0.3 ships as prepared. qa findings F1 (a count >= 2^32 throws `RangeError` in every case) and F2 (an object count that cannot be converted to a number or a string throws the conversion's own error) both fail closed; their doc sentences are fillers for a later patch.
-- Item 7 (introselect guard, section 1) stays OPEN pending a research burst. Research done and RULED 2026-12-07: section 1, "Item 7 research (2026-12-06 / 07)".
+- Item 7 (introselect guard, section 1): research done, implemented 2026-12-07 (see its Status line); the release-gating run R1 is still open. Written as "stays OPEN pending a research burst"; research done and RULED 2026-12-07: section 1, "Item 7 research (2026-12-06 / 07)".

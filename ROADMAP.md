@@ -1,7 +1,7 @@
 # lite-stats-math -- ROADMAP
 
 Created 2026-12-04 (from the LiteUtils main session, on the maintainer's request) to hold the quickselect item
-below. Not shipped (package.json `files` is an explicit list without it). Current release: 1.0.3 (bc73d75, published 2026-12-06; fix commit 86b5d39); rulings R10-R15, D1 and Q1 in section 3. Item 7 (worst-case guard): RULED 2026-12-07, implemented 2026-12-07 (planned in .handoff/PLAN-1.0.4-item7.md; code + tests a24cca4, docs c4be592; the bench control, the bench self-check change and bench/release-check.mjs are the 1.0.4 cycle's bench unit); open before the 1.0.4 release: the ONE release-gating run of bench/release-check.mjs (R1), then the release (section 1, "Item 7 research (2026-12-06 / 07)").
+below. Not shipped (package.json `files` is an explicit list without it). Current release: 1.0.3 (bc73d75, published 2026-12-06; fix commit 86b5d39); rulings R10-R15, D1 and Q1 in section 3. Item 7 (worst-case guard): RULED 2026-12-07, implemented 2026-12-07 (planned in .handoff/PLAN-1.0.4-item7.md; code + tests a24cca4, docs c4be592; the bench control, the bench self-check change and bench/release-check.mjs are the 1.0.4 cycle's bench unit); Q7-12 RULED 2026-12-08 (third waiver: the release check reports saw2 and tri2 at n = 1024 and no longer gates them); open before the 1.0.4 release: the ONE release-gating run of bench/release-check.mjs (R1), then the release (section 1, "Item 7 research (2026-12-06 / 07)").
 
 ## 1. Quickselect: fix the O(n^2) duplicate case (next patch, 1.0.2)
 
@@ -257,7 +257,7 @@ Claims that do NOT hold:
    median-of-three (m3killer: ~1019-1026 reads / comparisons per element, 1.15-1.2 ms per op at n = 4096). Round 4's
    INTRO cost 10-37%; round 5's guards on P2 cost up to 34% (P2_WORK / P2_STALL sorted 0.66x / 0.65x at 4096). The
    guard design that holds (round 5): 8n work budget -> cold, void, 3-way-DNF median-of-medians; cheap on the FR
-   path only. Not part of the 1.0.2 fix: 1.0.2 ships P2 unguarded unless the maintainer rules otherwise. RULED 2026-12-07 (Q7-1 .. Q7-11), implemented 2026-12-07 (planned in .handoff/PLAN-1.0.4-item7.md; code + tests a24cca4, docs c4be592; the bench control, the bench self-check change and bench/release-check.mjs are the 1.0.4 cycle's bench unit); open before the 1.0.4 release: the ONE release-gating run of bench/release-check.mjs (R1), then the release: the ruled design is the
+   path only. Not part of the 1.0.2 fix: 1.0.2 ships P2 unguarded unless the maintainer rules otherwise. RULED 2026-12-07 (Q7-1 .. Q7-11), implemented 2026-12-07 (planned in .handoff/PLAN-1.0.4-item7.md; code + tests a24cca4, docs c4be592; the bench control, the bench self-check change and bench/release-check.mjs are the 1.0.4 cycle's bench unit); Q7-12 RULED 2026-12-08 (third waiver: the release check reports saw2 and tri2 at n = 1024 and no longer gates them); open before the 1.0.4 release: the ONE release-gating run of bench/release-check.mjs (R1), then the release: the ruled design is the
    budget-only guard in "Item 7 research (2026-12-06 / 07)" below; the 8n budget of round 5 is not the design adopted
    (without a pivot fix it fires on hump windows, see there).
 8. Speed numbers enter README / CHANGELOG only from a quiet-lock `run --strict` A/B of THIS cycle (interleaved,
@@ -283,7 +283,7 @@ Claims that do NOT hold:
    R8 is run and ruled.
 
 ### Item 7 research (2026-12-06 / 07)
-Status: RULED 2026-12-07 (Q7-1 .. Q7-11). Research only; no tracked file was edited (that describes the research burst). Implementation: implemented 2026-12-07 (planned in .handoff/PLAN-1.0.4-item7.md; code + tests a24cca4, docs c4be592; the bench control, the bench self-check change and bench/release-check.mjs are the 1.0.4 cycle's bench unit); open before the 1.0.4 release: the ONE release-gating run of bench/release-check.mjs (R1), then the release. Build under test:
+Status: RULED 2026-12-07 (Q7-1 .. Q7-11). Research only; no tracked file was edited (that describes the research burst). Implementation: implemented 2026-12-07 (planned in .handoff/PLAN-1.0.4-item7.md; code + tests a24cca4, docs c4be592; the bench control, the bench self-check change and bench/release-check.mjs are the 1.0.4 cycle's bench unit); Q7-12 RULED 2026-12-08 (third waiver: the release check reports saw2 and tri2 at n = 1024 and no longer gates them); open before the 1.0.4 release: the ONE release-gating run of bench/release-check.mjs (R1), then the release. Build under test:
 StatsMath.js at bc73d75 (v1.0.3), sha256 4a142c62. Provenance: Apple M4 Pro, 12 cores, node v26.8.2; integer PRNG
 xorshift32, seed 0x9E3779B9; R0-R4 2026-12-06T22:01Z-22:40Z under the quiet lock, host QUIET in every log header (load1
 1.03-2.22, baseline 1.34); R5 / R6 2026-12-06 23:06Z-23:41Z; R7 2026-12-07T01:02Z-01:03Z; R9 2026-12-07T02:17Z-02:18Z.
@@ -358,19 +358,24 @@ PROPOSAL 4.9): tri2 block one 1.092 (1.069 .. 1.144), tripped; tri2 blocks two /
 two and three; run median 0.997. Cause of the tri2 cost unknown (same reads as 1.0.3, no trace taken); not re-run;
 n = 1024 only.
 
-The two waivers. INTAKE's pre-registered kill rule ("a row > 5% slower on all 3 instances") tripped twice for the
-adopted guard and the maintainer waived both rows. Each is a post hoc reading rule (written after seeing the data).
+The three waivers. INTAKE's pre-registered kill rule ("a row > 5% slower on all 3 instances") tripped three times for
+the adopted guard and the maintainer waived the rows each time. Each is a post hoc reading rule (written after seeing the data).
 (1) Q7-1 (a) + Q7-7 (a): sorted@4096 in the block right after the fallback first fired (1.249, >= 1.220 on all 3
 instances); standing rule: the transition block is reported, not gated. (2) Q7-11 (a): tri2@1024 on the compute lane
 in the first block (R9: 1.092, >= 1.069 on all 3 instances); standing rule for saw2 and tri2 at n = 1024: block one
-reported, blocks two and three gated.
+reported, blocks two and three gated. Replaced by (3). (3) Q7-12 (a), 2026-12-08: saw2@1024 and tri2@1024 on the
+compute lane, on the build as implemented, in passes after the first as well: the quiet `--strict` re-time of the
+release check's structured part (run once, under a reading rule fixed before it; plan addenda A9 / A10) read "Q7-1
+reopens". Its numbers stay in the research record (PROPOSAL 4.10) and enter no doc. Standing rule: saw2 and tri2 at
+n = 1024 on the compute lane are timed and REPORTED in every pass of the release check; its structured part gates
+nothing. This waiver is not for a transitional row, the cause is unknown and no trace was taken.
 
 Rulings (2026-12-07; the words are the option labels the maintainer selected, quoted from PROPOSAL 6 and PROGRESS
-"Handshake" / "R9"):
+"Handshake" / "R9"; Q7-12: 2026-12-08, quoted from plan addendum A11):
 
 | Q-id  | subject | the maintainer's words | what it rules |
 |-------|---------|------------------------|---------------|
-| Q7-1  | scope | "Waive, adopt" (asked: "Waive the one transitional row and adopt the budget-only guard, or hold the rule as written?") | adversary bound only (work budget + cold fallback, no pivot change); hump windows stay as in 1.0.3 and the pivot boost becomes its own item (Q7-9); the 5% row rule waived for the one transitional row (sorted@4096 right after the fallback first fired); reopened by R9 as Q7-11, stands |
+| Q7-1  | scope | "Waive, adopt" (asked: "Waive the one transitional row and adopt the budget-only guard, or hold the rule as written?") | adversary bound only (work budget + cold fallback, no pivot change); hump windows stay as in 1.0.3 and the pivot boost becomes its own item (Q7-9); the 5% row rule waived for the one transitional row (sorted@4096 right after the fallback first fired); reopened by R9 as Q7-11 and by the A9 re-time as Q7-12, stands |
 | Q7-2  | budget | "(a) n * 2 * bitlen(n) work (Recommended)" | n * 2 * bitlen(n) of work: never fired on any natural window measured; worst case O(n log n) (92 reads per element at 16384) |
 | Q7-3  | fallback | "(a) Heap select (Recommended)" | heap select; under an O(n log n) budget a linear fallback does not improve the bound; +1.9 kB source; native sort on a view is out (104 B/op) |
 | Q7-4  | `_quickSelect` return | "(a) Becomes void (Recommended)" | void; callers and tests already read arr[k] |
@@ -380,20 +385,26 @@ Rulings (2026-12-07; the words are the option labels the maintainer selected, qu
 | Q7-8  | release vehicle | "(a) 1.0.4 patch (Recommended)" | 1.0.4 patch: no API change, same outputs, no pivot change |
 | Q7-9  | hump windows | "(a) New item, research first (Recommended)" | new ROADMAP item (10), research rung first |
 | Q7-10 | the two R1 structured rows | "(a) Re-time first (Recommended)" | one quiet `--strict` re-time of those rows before any planner pass; any row of that run (six structured sets x three blocks) > 5% slower on all 3 instances in any block reopens Q7-1; none in any block = the Q7-1 ruling stands (R9: one row did) |
-| Q7-11 | Q7-1 reopened by R9 | "(a) Adopt, second waiver (Recommended)" | Q7-1 = (a) stands; the kill rule is waived for tri2@1024 on the compute lane in the first block |
+| Q7-11 | Q7-1 reopened by R9 | "(a) Adopt, second waiver (Recommended)" | Q7-1 = (a) stands; the kill rule is waived for tri2@1024 on the compute lane in the first block; its standing rule for saw2 / tri2 (block one reported, blocks two and three gated) is replaced by Q7-12 |
+| Q7-12 | Q7-1 reopened by the A9 re-time (2026-12-08) | "(a) Adopt, third waiver (Recommended)" | Q7-1 = (a) stands and the guard stays as implemented; the kill rule is waived for saw2@1024 and tri2@1024 on the compute lane in every block; the release check REPORTS them in every pass (its structured part keeps its five passes and its fire, and gates nothing); a full run = 156 rows = 84 gated + 72 reported; the judged-row floor stays at half, 42 of 84 (was 45 of 90); README / CHANGELOG state what compute() measured on these two shapes in R1's log; post hoc, and it replaces Q7-11 (a)'s rule for these rows; the option text concedes "nobody has looked for the cause"; not chosen: "(b) Hold for the cause", "(c) Hold the rule as written" |
 
 Process rulings: "Run R0-R4 in one go"; "Yes, finish those"; "Hold for R6"; "Run it when quiet"; "Run it here
 now (Recommended)" (R9).
-Gates the planner must carry (Q7-7 (a), Q7-10 window list, Q7-11 (a)). DETERMINISTIC, each must fail on 1.0.3:
+Gates the planner must carry (Q7-7 (a), Q7-10 window list, Q7-11 (a); the release check as amended by Q7-12 (a)). DETERMINISTIC, each must fail on 1.0.3:
 read-count gate on the pinned pair killer at n = 4096 < 60n (1.0.3: 1030n; WLF_HEAP: 48.7n); only if a boost is
 adopted, hump and saw2 p50 at n = 4096 and 65536 < 10n (1.0.3: 17-28n); the existing 20n gates unchanged; B/op < 1.0
 on the killer path; the fallback oracle. ONE STATISTICAL release check on the code AS IMPLEMENTED: compute() and
-quantile(0.5) at n = 1024, 4096 and 65536 on the seven normal sets of PROPOSAL 4.1 plus saw2 and tri2 at n = 1024 on the
-compute lane; interleaved A/B against 1.0.3, 3 instances, no row > 5% slower on all of them, from a `--strict` run;
+quantile(0.5) at n = 1024, 4096 and 65536 on the seven normal sets of PROPOSAL 4.1;
+interleaved A/B against 1.0.3, 3 instances, no gated row > 5% slower on all of them, from a `--strict` run;
 the same rows again AFTER every rare path of the guard has executed (its fallback on a pinned killer), reading the
-SECOND block after the last first-execution (the block right after it is reported, not gated); saw2 and tri2 run three
-blocks before any rare path: block one reported, blocks two and three gated; after the rare path they are read like
-every other row.
+SECOND block after the last first-execution (the block right after it is reported, not gated). The six structured sets
+(hump, valley, sine1, sinehalf, saw2, tri2) at n = 1024 on the compute lane run three blocks before the rare path
+and two after it and are REPORTED in every block: they gate nothing (Q7-12 (a); it replaces the Q7-11 (a) rule
+"block one reported, blocks two and three gated; after the rare path read like every other row" for saw2 and tri2).
+As implemented in bench/release-check.mjs (maintainer rulings of 2026-12-07 / 08, plan addenda A2, A6, A11): a full
+run = 156 rows = 84 gated + 72 reported; a gated row whose own three 1.0.3 instances spread more than 5% is reported
+as noisy and is not judged; a full run with fewer than 42 of its 84 gated rows judged is void (exit 2, decided before
+exit 1).
 STATISTICAL host: none hosted; local `--strict` run (Q7-7 (a)). R1 command:
 `node ~/.claude/hooks/quiet-lock.mjs run --strict "lite-stats-math 1.0.4 release-check" -- node bench/release-check.mjs --log .handoff/evidence/release-check-<UTC>.log`
 Reading rule: exit 75 / 76 / the check's own 2 = no verdict (never re-run for a 0); exit 1 is a verdict and goes to the maintainer; that log is the only source of timing numbers for CHANGELOG / README.
@@ -401,9 +412,10 @@ Reading rule: exit 75 / 76 / the check's own 2 = no verdict (never re-run for a 
 Open (none blocks the planner):
 1. Not reviewed: the ruling-quote lines (Q7-2 .. Q7-11) and v9's Q7-10 wording fixes. Reviewed: the R9 addendum.
 2. Every R6 time (4.8 (1)-(4)) is PRELIMINARY; 4.7's strict part, 4.8 (5) and 4.9 are QUIET.
-3. Causes unknown, all four: why 1.0.3 speeds up on sorted@4096 across repeated blocks (and on hump / valley at 1024
+3. Causes unknown, all five: why 1.0.3 speeds up on sorted@4096 across repeated blocks (and on hump / valley at 1024
    after block one); why tri2@1024 costs 9% in a first block with the same reads; why valley reads 0.83 later; why the
-   recompiled boost shape is slower (no disassembly; tier decoder VOID).
+   recompiled boost shape is slower (no disassembly; tier decoder VOID). Fifth: why saw2@1024 and tri2@1024 on the compute lane read slower
+   than 1.0.3 in later passes too on the build as implemented (Q7-12; no trace taken).
 4. frametime@65536 (and uniform / levels16 at 65536) on the q50 lane are unusable (1.0.3 spreads to 1.44).
 5. Strict compute() evidence for WLF_HEAP in the standard order stops at n = 4096; R9 ran n = 1024 only.
 6. VOID, not re-run: logs/r1-fin-q50.log, logs/r2-killer-q50.log. R6 P4 was not run.

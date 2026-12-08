@@ -12,7 +12,9 @@
 //   --dry      any host, K = 5. The exit code of a full dry run is computed as in a release run, but the last
 //              output line starts "PRELIMINARY: no verdict".
 //   --fault    teeth, each implies --dry:
-//                cand    the CAND lanes run reps + (reps >> 3) ops and are charged for reps -> must exit 1
+//                cand    the CAND lanes run reps + (reps >> 3) ops and are charged for reps -> exit 1, except:
+//                        a full run exits 2 instead when the judged-row floor or another void reason voids it;
+//                        with --part struct, a part that gates no row, it cannot exit 1 (0 = not void, 2 = void)
 //                slow    the SLOW lane runs the op once                                      -> must exit 2
 //                oracle  the CAND lanes' expected values come from other data                -> must exit 2
 //                fire    the fire window is uniform data                                     -> must exit 2
@@ -26,10 +28,12 @@
 //              `ps` shows that parent running this script. A one-part run is never a verdict and does not judge
 //              the judged-row floor.
 // Judged row = a recipe-GATED row that is not demoted as noisy. Judged-row floor: a full run (the parent over
-// its three parts; release or --dry) with fewer than JUDGED_MIN = 45 of its 90 recipe-gated rows judged is void.
+// its three parts; release or --dry) with fewer than JUDGED_MIN = 42 of its 84 recipe-gated rows judged is void.
 // Exit 2 = void run (startup pin, host, oracle, fire proof, fire output, SLOW control, a non-finite statistic, a
 // missing row, the judged-row floor); it is decided first, so a void run with flagged rows exits 2.
 // Exit 1 = not void and at least one judged gated row flagged. Exit 0 = not void and no judged gated row flagged.
+// A one-part run of a part that gates no row (struct) judges nothing: it exits 0 (not void) or 2 (void), never 1,
+// and its exit 0 is not a pass.
 // The last line of every run carries "J of G recipe-gated rows judged, D demoted as noisy".
 //
 // Shape: the parent checks the pins, prints the header and spawns three children in sequence, one per part
@@ -39,8 +43,10 @@
 //            pass 1 GATED, FIRE, pass 2 REPORTED (transition), pass 3 GATED.
 //   compute  compute(ring, out); the same 21 rows; the same sequence.
 //   struct   compute(ring, out); n = 1024 x hump, valley, sine1, sinehalf, saw2, tri2 (6 rows);
-//            pass 1 REPORTED; passes 2 and 3: saw2 + tri2 GATED, the rest REPORTED; FIRE;
-//            pass 4 REPORTED (transition); pass 5: saw2 + tri2 GATED, the rest REPORTED.
+//            passes 1, 2 and 3 REPORTED; FIRE; pass 4 REPORTED (transition); pass 5 REPORTED. It gates nothing.
+//            saw2 and tri2 are REPORTED, not GATED: the 5% row rule is waived for saw2 and tri2 at n = 1024 on
+//            the compute lane in every pass (maintainer ruling Q7-12 (a), plan addendum A11).
+// A full run = 156 rows = 84 gated (42 + 42 + 0) + 72 reported (21 + 21 + 30).
 // Lanes per row, in this order: CTRL#0, CTRL#1, CTRL#2, CAND#0, CAND#1, CAND#2 (three module instances of
 // each file: own bytecode, feedback and optimized code), SLOW (the CTRL#0 class, its own instance, the op twice
 // per iteration: the must-fail control).
@@ -81,7 +87,7 @@ const NOISY_ROWS = 'report';
 const AA_SPREAD_MAX = 0.05;
 // The judged-row floor of a FULL run: fewer than JUDGED_MIN judged rows (of its EXPECT_GATED recipe-gated rows)
 // is a void run. There is no command-line switch for it. A one-part run does not judge it.
-const JUDGED_MIN = 45;
+const JUDGED_MIN = 42;
 const FIRE_REQUIRE_Q50 = true;
 const FIRE_N = 4096;
 const FIRE_CTRL_REPS = 40;
@@ -90,8 +96,8 @@ const FIRE_CTRL_MIN = 500;
 const FIRE_CAND_MAX = 60;
 const QUIET = 'quiet';
 const EXPECT_ROWS = 156;
-const EXPECT_GATED = 90;
-const EXPECT_REPORTED = 66;
+const EXPECT_GATED = 84;
+const EXPECT_REPORTED = 72;
 const SIZES = [1024, 4096, 65536];
 const STRUCT_N = 1024;
 const PARTS = ['q50', 'compute', 'struct'];
@@ -173,12 +179,13 @@ const iqr = (a) => quart(a, 0.75) - quart(a, 0.25);
 // ---- end of the verbatim block --------------------------------------------------------------------------------
 
 // ---- recipe -------------------------------------------------------------------------------------------------
-// seq: G = a pass whose `gated` sets are GATED (null = every set) and the rest REPORTED; R = a pass REPORTED;
-//      T = the first pass after the fire, REPORTED (transition); FIRE = the fire point.
+// seq: G = a pass whose `gated` sets are GATED (null = every set, [] = no set) and the rest REPORTED; R = a pass
+//      REPORTED; T = the first pass after the fire, REPORTED (transition); FIRE = the fire point.
+// struct gates no set (plan addendum A11): its G passes have nothing to gate, so each of its rows is REPORTED.
 const RECIPE = {
   q50: { op: 'q50', sizes: SIZES, sets: NORMAL_SETS, gated: null, seq: ['G', 'FIRE', 'T', 'G'] },
   compute: { op: 'compute', sizes: SIZES, sets: NORMAL_SETS, gated: null, seq: ['G', 'FIRE', 'T', 'G'] },
-  struct: { op: 'compute', sizes: [STRUCT_N], sets: STRUCT_SETS, gated: ['saw2', 'tri2'], seq: ['R', 'G', 'G', 'FIRE', 'T', 'G'] },
+  struct: { op: 'compute', sizes: [STRUCT_N], sets: STRUCT_SETS, gated: [], seq: ['R', 'G', 'G', 'FIRE', 'T', 'G'] },
 };
 function recipeClass(rec, step, name) {
   if (step === 'T') return CLS_TRANSITION;
@@ -643,6 +650,8 @@ function finish(ctx, results) {
   const t = tally(rows);
   for (const v of t.rowVoids) voids.push(v);
   const full = ctx.part === '';
+  // A one-part run of a part whose recipe gates no row (struct): no row is judged, so its code is 0 or 2, never 1.
+  const noGate = !full && recipeCount(ctx.part).gated === 0;
   if (full && (t.rows !== EXPECT_ROWS || t.gated !== EXPECT_GATED || t.reported !== EXPECT_REPORTED)) {
     voids.push('row count ' + t.rows + ' / ' + t.gated + ' gated / ' + t.reported + ' reported is not ' + EXPECT_ROWS + ' / ' + EXPECT_GATED + ' / ' + EXPECT_REPORTED);
   }
@@ -661,6 +670,10 @@ function finish(ctx, results) {
   say('(by recipe; a full run has ' + EXPECT_ROWS + ' = ' + EXPECT_GATED + ' + ' + EXPECT_REPORTED + ')');
   say('recipe-gated rows: ' + t.judged + ' judged, ' + t.demoted.length + ' demoted as noisy (A/A spread > ' + AA_SPREAD_MAX +
     (FAULT_DEMOTE ? ', or by --fault demote' : '') + ')');
+  if (noGate) {
+    say('part ' + ctx.part + ' gates no row by recipe: every row is REPORTED and none is judged, so nothing here can fail the check. ' +
+      'Its exit code is 0 (not void) or 2 (void), never 1; exit 0 is not a pass.');
+  }
   if (full) {
     say('judged-row floor: need at least ' + JUDGED_MIN + ' of the ' + EXPECT_GATED + ' recipe-gated rows judged; ' + t.judged + ' judged: ' +
       (floor === 'met' ? 'met' : 'NOT MET, the run is void'));
@@ -673,7 +686,8 @@ function finish(ctx, results) {
   sayList('flagged reported rows (information)', t.reportedFlag);
   if (ctx.fault !== '') {
     say('flagged (lo > ' + FLAG_LO + '): ' + (t.judgedFlag.length + t.demotedFlag.length) + ' of ' + t.gated + ' recipe-gated rows (' +
-      t.demotedFlag.length + ' of them demoted as noisy)');
+      t.demotedFlag.length + ' of them demoted as noisy)' +
+      (noGate ? '; ' + t.reportedFlag.length + ' of ' + t.reported + ' reported rows (information: this part gates no row)' : ''));
   }
   if (t.rows > 0 && t.slowMinAt !== '') {
     say('worst cells: judged CAND lo max ' + (t.judged > 0 ? f3(t.loMax) + ' at ' + t.loMaxAt : 'n/a (no judged row)') +
@@ -684,11 +698,11 @@ function finish(ctx, results) {
   say('load1 / load5 / load15 (end): ' + loads());
   say('other busy node (>= 10% CPU, end): ' + busyNode());
   const code = voids.length > 0 || childWorst === 2 ? 2 : (t.judgedFlag.length > 0 || childWorst === 1 ? 1 : 0);
-  return { code, flagged: t.judgedFlag.length, voids: voids.length, judged: t.judged, demoted: t.demoted.length, gated: t.gated, floor };
+  return { code, flagged: t.judgedFlag.length, voids: voids.length, judged: t.judged, demoted: t.demoted.length, gated: t.gated, floor, noGate };
 }
 // What the last line gets when finish() did not run (a startup failure, an unexpected error, a child): no row.
 function endOf(code, child) {
-  return { code, child, flagged: 0, voids: 0, judged: 0, demoted: 0, gated: 0, floor: 'none' };
+  return { code, child, flagged: 0, voids: 0, judged: 0, demoted: 0, gated: 0, floor: 'none', noGate: false };
 }
 
 // ---- command line ------------------------------------------------------------------------------------------------
@@ -794,12 +808,17 @@ async function startup(opt, isChild) {
       ' x { compute(pair); quantile(p50, 0.5) } per timed class.');
     say('  SLOW control: SLOW < ' + SLOW_MIN + ' in any row voids the run. Oracle: every lane of every row against a sorted copy, before its timing.');
     say('  recipe: q50 and compute: n = ' + SIZES.join(', ') + ' x ' + NORMAL_SETS.length + ' sets; pass 1 GATED, FIRE, pass 2 REPORTED (transition), pass 3 GATED.');
-    say('    struct: n = ' + STRUCT_N + ' x ' + STRUCT_SETS.join(', ') + '; pass 1 REPORTED; passes 2 and 3 saw2 + tri2 GATED; FIRE; pass 4 REPORTED (transition);');
-    say('    pass 5 saw2 + tri2 GATED. A full run has ' + EXPECT_ROWS + ' rows = ' + EXPECT_GATED + ' gated + ' + EXPECT_REPORTED + ' reported.');
+    say('    struct: n = ' + STRUCT_N + ' x ' + STRUCT_SETS.join(', ') + '; passes 1, 2 and 3 REPORTED; FIRE; pass 4 REPORTED (transition); pass 5 REPORTED.');
+    say('    The struct part gates nothing. saw2 and tri2 are REPORTED, not GATED: the 5% row rule is waived for saw2 and tri2 at n = ' + STRUCT_N +
+      ' on the compute lane in every pass (maintainer ruling Q7-12 (a), plan addendum A11).');
+    say('    A full run has ' + EXPECT_ROWS + ' rows = ' + EXPECT_GATED + ' gated + ' + EXPECT_REPORTED + ' reported.');
     say('  exit: 2 = void (startup pin, host, oracle, fire, SLOW control, non-finite or missing row, fewer than ' + JUDGED_MIN +
       ' judged rows in a full run), decided first; 1 = not void and a judged gated row is flagged; 0 = not void and none is.');
     if (ctx.fault !== '') {
-      say('  fault ' + ctx.fault + ': a teeth run; expected exit ' + (ctx.fault === 'cand' ? '1' : '2') + '.' +
+      const candExit = ctx.part === '' ? '1 (2 instead when the judged-row floor or another void reason voids the run)' :
+        (recipeCount(ctx.part).gated === 0 ? '0, or 2 when void: part ' + ctx.part + ' gates no row, so it cannot exit 1 and its flagged rows are listed as reported (information)' :
+          '1 (2 when void; 0 when no judged row of this part is flagged, e.g. every gated row demoted as noisy)');
+      say('  fault ' + ctx.fault + ': a teeth run; expected exit ' + (ctx.fault === 'cand' ? candExit : '2') + '.' +
         (ctx.fault === 'demote' ? ' Every recipe-gated row is demoted whatever its A/A spread, so no row is judged and the judged-row floor voids the run.' : ''));
     }
     say('');
@@ -903,7 +922,9 @@ if (!END.child) {
   const counts = '; ' + END.judged + ' of ' + END.gated + ' recipe-gated rows judged, ' + END.demoted + ' demoted as noisy';
   const voidWhy = END.floor !== 'tripped' ? 'run void' :
     'run void by the judged-row floor (need at least ' + JUDGED_MIN + ' judged)' + (END.voids > 1 ? ' and ' + (END.voids - 1) + ' other void reason(s)' : '');
-  const what = END.code === 0 ? 'no judged gated row flagged' : (END.code === 1 ? END.flagged + ' judged gated row(s) flagged' : voidWhy);
+  // A part that gates no row: its 0 says "not void", not "no judged gated row flagged" (there is none to judge).
+  const clean = END.noGate ? 'not void, with no row judged (this part gates no row by recipe)' : 'no judged gated row flagged';
+  const what = END.code === 0 ? clean : (END.code === 1 ? END.flagged + ' judged gated row(s) flagged' : voidWhy);
   // A one-part run applies no judged-row floor: its line says so instead of "as in a release run".
   const how = END.floor === 'part' ? 'is this part\'s own: the judged-row floor (at least ' + JUDGED_MIN + ' of ' + EXPECT_GATED + ' judged) is decided only in a full run' :
     'is computed as in a release run';

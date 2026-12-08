@@ -1,7 +1,7 @@
 # lite-stats-math -- ROADMAP
 
 Created 2026-12-04 (from the LiteUtils main session, on the maintainer's request) to hold the quickselect item
-below. Not shipped (package.json `files` is an explicit list without it). Current release: 1.0.4 (ccaecbd, published 2026-12-08 on the maintainer's word; it ships the item 7 guard). Previous release: 1.0.3 (bc73d75, published 2026-12-06; fix commit 86b5d39); rulings R10-R15, D1 and Q1 in section 3. Item 7 (worst-case guard): RULED 2026-12-07, implemented 2026-12-07 (planned in .handoff/PLAN-1.0.4-item7.md; code + tests a24cca4, docs c4be592; the bench control, the bench self-check change and bench/release-check.mjs are the 1.0.4 cycle's bench unit); Q7-12 RULED 2026-12-08 (third waiver: the release check reports saw2 and tri2 at n = 1024 and no longer gates them); R1 (the ONE release-gating run of bench/release-check.mjs) ran once on 2026-12-08, "VERDICT: PASS (exit 0)": 65 of the 84 gated rows judged and none of them flagged, 19 demoted as noisy and not judged ("R1 result" below); README / CHANGELOG state the result (9bd2b54; the A11 (4) doc step); released as 1.0.4 (ccaecbd, published 2026-12-08 on the maintainer's word); item 7 is CLOSED for 1.0.4 (section 1, "Item 7 research (2026-12-06 / 07)"). Open: item 10 (pivot boost; section 1, unit plan item 10): NOT STARTED, behind its research rung R8.
+below. Not shipped (package.json `files` is an explicit list without it). Current release: 1.0.4 (ccaecbd, published 2026-12-08 on the maintainer's word; it ships the item 7 guard). Previous release: 1.0.3 (bc73d75, published 2026-12-06; fix commit 86b5d39); rulings R10-R15, D1 and Q1 in section 3. Item 7 (worst-case guard): RULED 2026-12-07, implemented 2026-12-07 (planned in .handoff/PLAN-1.0.4-item7.md; code + tests a24cca4, docs c4be592; the bench control, the bench self-check change and bench/release-check.mjs are the 1.0.4 cycle's bench unit); Q7-12 RULED 2026-12-08 (third waiver: the release check reports saw2 and tri2 at n = 1024 and no longer gates them); R1 (the ONE release-gating run of bench/release-check.mjs) ran once on 2026-12-08, "VERDICT: PASS (exit 0)": 65 of the 84 gated rows judged and none of them flagged, 19 demoted as noisy and not judged ("R1 result" below); README / CHANGELOG state the result (9bd2b54; the A11 (4) doc step); released as 1.0.4 (ccaecbd, published 2026-12-08 on the maintainer's word); item 7 is CLOSED for 1.0.4 (section 1, "Item 7 research (2026-12-06 / 07)"). Open: item 10 (pivot boost; section 1, unit plan item 10): research rung R8 RAN 2026-12-08 (no boost form is ready for a planner); Q10-1 .. Q10-3 RULED 2026-12-08, all (a): held for one cause rung, R9 (research only); no planner pass.
 
 ## 1. Quickselect: fix the O(n^2) duplicate case (next patch, 1.0.2)
 
@@ -280,8 +280,33 @@ Claims that do NOT hold:
    scan-heavy windows after it has fired (PRELIMINARY; 6-36% in the quiet strict run). RULED Q7-9 (a), "(a) New item,
    research first (Recommended)": its own item; research rung R8 first = pre-register an "after it fired" sequence
    with repeated blocks under `--strict`; a boost kept out of the inlined hot code in a shippable form; evidence so far
-   in PROPOSAL 4.2 and 4.8 (section 1, "Item 7 research (2026-12-06 / 07)"). NOT STARTED as of the 1.0.4 release
-   (2026-12-08): item 10 stays open behind R8. No planner pass for it before R8 is run and ruled.
+   in PROPOSAL 4.2 and 4.8 (section 1, "Item 7 research (2026-12-06 / 07)"). R8 RAN 2026-12-08: one research burst,
+   no source edit, no planner pass; its PROPOSAL is .handoff/PROPOSAL-item10.md (gitignored). Result: no boost form is
+   ready for a planner. DETERMINISTIC, all passed: the boost keeps the read counts above on the 1.0.4 base, keeps the
+   1.0.4 read-count gates (the 20n rows hold; the pinned pair killer < 60n) and the fallback oracle, stays at 0
+   B/op and changes no output value; it changes 2 of the 63 scratchpad digests of the parity grid
+   (`test/guard.test.mjs` G4: uniform and infmix at n = 4096), so an adopted boost needs that golden re-cut.
+   STATISTICAL: ONE local QUIET `--strict` run (K = 11 interleaved rounds, 3 module instances per column; a measurement
+   on one host, no hosted workflow), read once by the rule fixed before the run. Lane quantile(0.5): 24 of the 35 gated
+   rows judged; every form trips the kill rule -- the boost as built on 24 of 24 judged rows (7-36% slower than 1.0.4),
+   the two exit-path forms on 2 and 1 of 24 (levels16 and frametime at n = 4096: 1.069 .. 1.075). Lane compute(): NO
+   VERDICT (0 of 35 gated rows judged: 1.0.4's own three instances spread 6.5% .. 34.7% in every gated row). RULED
+   2026-12-08 (maintainer, in chat, in their words: "Q-ids - all reccommended options - a)"; ruled on the PROPOSAL text
+   at sha c7a7985c; option text = ruling text): Q10-1 = (a) "Hold for one cause rung, R9 (Recommended)": item 10 stays
+   open, no planner pass. R9 is research only (no source edit), scoped by Q10-2 and read by Q10-3; it ends with a new
+   PROPOSAL. If R9 finds no form that is clean on both lanes, its recommendation is to decline.; Q10-2 = (a) "Both
+   questions (Recommended)": (1) the compute() cost: single-factor columns against 1.0.4 -- the detection alone with an
+   exit that does nothing new (the loop's shape without a boost), 1.0.4 with `_quickSelect` padded to the candidates'
+   bytecode length (size alone), and the exit forms -- with an inlining trace per column; plus why 1.0.4's own
+   instances split (in R8e on one of the three pre-fire rows already), with the SLOW control on a module instance of
+   its own. (2) the trigger: variants that fire less on normal windows (two bad splits in a row; 15/16 instead of 7/8;
+   a larger minimum range), each first through R8b's counters and read counts (the 10n gate on hump and saw2 must still
+   hold), then timed.; Q10-3 = (a) "Add a second flag for item 10's research (Recommended)": keep the 5% rule as it is;
+   in addition a gated row is flagged when the candidate's FASTEST instance is more than 5% slower than the control's
+   SLOWEST instance, whatever the control's spread; five control instances instead of three; per-instance ns in the
+   log. Research rungs of item 10 only; the 1.0.4 release check (bench/release-check.mjs) is unchanged.
+   (End of the ruling text.) Item 10 stays open behind R9. No planner pass for it before that rung (item 10's R9; not
+   item 7's run R9 of 2026-12-07) is run and ruled.
 
 ### Item 7 research (2026-12-06 / 07)
 Status: RULED 2026-12-07 (Q7-1 .. Q7-11). Research only; no tracked file was edited (that describes the research burst). Implementation: implemented 2026-12-07 (planned in .handoff/PLAN-1.0.4-item7.md; code + tests a24cca4, docs c4be592; the bench control, the bench self-check change and bench/release-check.mjs are the 1.0.4 cycle's bench unit); Q7-12 RULED 2026-12-08 (third waiver: the release check reports saw2 and tri2 at n = 1024 and no longer gates them); R1 (the ONE release-gating run of bench/release-check.mjs) ran once on 2026-12-08, "VERDICT: PASS (exit 0)": 65 of the 84 gated rows judged and none of them flagged, 19 demoted as noisy and not judged ("R1 result" below); README / CHANGELOG state the result (9bd2b54; the A11 (4) doc step); released as 1.0.4 (ccaecbd, published 2026-12-08 on the maintainer's word); item 7 is CLOSED for 1.0.4. Build under test in the research:
@@ -445,8 +470,8 @@ Open (none blocks the planner):
 8. RESULTS.md has no r9 section and its r1s table has no per-instance flag column.
 
 Next (written before implementation; planned, implemented and released as 1.0.4 since, see the Status line): the planner pass for the 1.0.4 patch (Q7-8 (a)); the coder burst is a separate session; the pivot boost is
-item 10 above. Next now (2026-12-08, after the 1.0.4 release): item 10's research rung R8; it starts only on the
-maintainer's word.
+item 10 above. R8 ran on 2026-12-08 and its Q-ids are ruled (item 10 above). Next now: item 10's cause rung R9
+(research only, Q10-1 (a); scope Q10-2 (a)); it starts only on the maintainer's word.
 
 ## 2. Suite-law gaps seen while reading (not in scope of item 1; each needs its own decision)
 - Tests run on vitest (package.json devDependencies, `"test": "vitest run"`); suite law is `node:test` only. DONE in 1.0.2 (node:test, R1).

@@ -52,6 +52,12 @@ export class StatsMath {
      *         [0, scratchpad length]; thrown after the copy: out untouched,
      *         scratchpad contents unspecified. A BigInt / Symbol count, or a
      *         call after destroy(), throws TypeError instead.
+     *         A count >= 2^32 throws RangeError whatever the scratchpad length; an
+     *         object count throws RangeError too (new Number(3), [3]), except
+     *         Object(3n) (TypeError, like a BigInt) and an object whose conversion
+     *         to a number or to a string throws (Object.create(null), a throwing
+     *         valueOf / toString): that error is thrown instead (probed in the
+     *         1.0.3 qa, not gated).
      */
     compute(ringBuffer: RingBuffer, out: StatsOut): StatsOut;
 
@@ -71,6 +77,12 @@ export class StatsMath {
      *         scratchpad contents unspecified. A BigInt / Symbol count, or a
      *         call after destroy() that reaches the ring (a valid p), throws
      *         TypeError instead.
+     *         A count >= 2^32 throws RangeError whatever the scratchpad length; an
+     *         object count throws RangeError too (new Number(3), [3]), except
+     *         Object(3n) (TypeError, like a BigInt) and an object whose conversion
+     *         to a number or to a string throws (Object.create(null), a throwing
+     *         valueOf / toString): that error is thrown instead (probed in the
+     *         1.0.3 qa, not gated).
      */
     quantile(ringBuffer: RingBuffer, p: number, out: StatsOut, key?: string): StatsOut;
 

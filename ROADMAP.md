@@ -1,7 +1,7 @@
 # lite-stats-math -- ROADMAP
 
 Created 2026-12-04 (from the LiteUtils main session, on the maintainer's request) to hold the quickselect item
-below. Not shipped (package.json `files` is an explicit list without it). Current release: 1.0.4 (ccaecbd, published 2026-12-08 on the maintainer's word; it ships the item 7 guard). Previous release: 1.0.3 (bc73d75, published 2026-12-06; fix commit 86b5d39); rulings R10-R15, D1 and Q1 in section 3. Item 7 (worst-case guard): RULED 2026-12-07, implemented 2026-12-07 (planned in .handoff/PLAN-1.0.4-item7.md; code + tests a24cca4, docs c4be592; the bench control, the bench self-check change and bench/release-check.mjs are the 1.0.4 cycle's bench unit); Q7-12 RULED 2026-12-08 (third waiver: the release check reports saw2 and tri2 at n = 1024 and no longer gates them); R1 (the ONE release-gating run of bench/release-check.mjs) ran once on 2026-12-08, "VERDICT: PASS (exit 0)": 65 of the 84 gated rows judged and none of them flagged, 19 demoted as noisy and not judged ("R1 result" below); README / CHANGELOG state the result (9bd2b54; the A11 (4) doc step); released as 1.0.4 (ccaecbd, published 2026-12-08 on the maintainer's word); item 7 is CLOSED for 1.0.4 (section 1, "Item 7 research (2026-12-06 / 07)"). Item 10 (pivot boost; section 1, unit plan item 10): research rung R8 RAN 2026-12-08 (no boost form is ready for a planner); Q10-1 .. Q10-3 RULED 2026-12-08, all (a): held for one cause rung, R9 (research only); R9a (the cost half of R9) RAN 2026-12-08 (no form clean on both lanes; cause of the compute() cost NOT FOUND); Q10-5 RULED 2026-12-09, (b): one more rung, R9c, the size threshold (research only); R9c RAN 2026-12-09 (threshold on compute(): added `_quickSelect` size is free up to 201 bytecodes and costs at 213; on quantile(0.5) no column clean); Q10-6 RULED 2026-12-09, (a): R9b as rewritten (the size gate first, then the q50 instrument, then ONE strict run; research only); R9b RAN 2026-12-09 (no form at or under 201 bytecodes clean on both lanes: all five timed forms CLEAN on compute(), KILL on quantile(0.5)); Q10-7 RULED 2026-12-09, (a): item 10 DECLINED (closed; no planner pass, no source edit). Open, none scheduled: F1 of the item 7 qa (D2 in section 1); D1's deferred re-bench (section 3; section 1, item 8) and Q1's F1 / F2 doc sentences (section 3). No unit-plan item of section 1 is in progress.
+below. Not shipped (package.json `files` is an explicit list without it). Current release: 1.0.4 (ccaecbd, published 2026-12-08 on the maintainer's word; it ships the item 7 guard). Previous release: 1.0.3 (bc73d75, published 2026-12-06; fix commit 86b5d39); rulings R10-R15, D1 and Q1 in section 3. Item 7 (worst-case guard): RULED 2026-12-07, implemented 2026-12-07 (planned in .handoff/PLAN-1.0.4-item7.md; code + tests a24cca4, docs c4be592; the bench control, the bench self-check change and bench/release-check.mjs are the 1.0.4 cycle's bench unit); Q7-12 RULED 2026-12-08 (third waiver: the release check reports saw2 and tri2 at n = 1024 and no longer gates them); R1 (the ONE release-gating run of bench/release-check.mjs) ran once on 2026-12-08, "VERDICT: PASS (exit 0)": 65 of the 84 gated rows judged and none of them flagged, 19 demoted as noisy and not judged ("R1 result" below); README / CHANGELOG state the result (9bd2b54; the A11 (4) doc step); released as 1.0.4 (ccaecbd, published 2026-12-08 on the maintainer's word); item 7 is CLOSED for 1.0.4 (section 1, "Item 7 research (2026-12-06 / 07)"). Item 10 (pivot boost; section 1, unit plan item 10): research rung R8 RAN 2026-12-08 (no boost form is ready for a planner); Q10-1 .. Q10-3 RULED 2026-12-08, all (a): held for one cause rung, R9 (research only); R9a (the cost half of R9) RAN 2026-12-08 (no form clean on both lanes; cause of the compute() cost NOT FOUND); Q10-5 RULED 2026-12-09, (b): one more rung, R9c, the size threshold (research only); R9c RAN 2026-12-09 (threshold on compute(): added `_quickSelect` size is free up to 201 bytecodes and costs at 213; on quantile(0.5) no column clean); Q10-6 RULED 2026-12-09, (a): R9b as rewritten (the size gate first, then the q50 instrument, then ONE strict run; research only); R9b RAN 2026-12-09 (no form at or under 201 bytecodes clean on both lanes: all five timed forms CLEAN on compute(), KILL on quantile(0.5)); Q10-7 RULED 2026-12-09, (a): item 10 DECLINED (closed; no planner pass, no source edit). Open, none scheduled: F1 of the item 7 qa (D2 in section 1); D1's deferred re-bench, retargeted 2026-12-10 to the current shipped build (section 3; section 1, item 8). Q1's F1 / F2 doc sentences are written in CHANGELOG [Unreleased] (2026-12-10, not yet released; section 3), and README / CHANGELOG [Unreleased] now state that hump / valley / sawtooth windows keep 1.0.3's read cost (2026-12-10, unreleased). No unit-plan item of section 1 is in progress.
 
 ## 1. Quickselect: fix the O(n^2) duplicate case (next patch, 1.0.2)
 
@@ -282,7 +282,7 @@ Claims that do NOT hold:
    research first (Recommended)": its own item; research rung R8 first = pre-register an "after it fired" sequence
    with repeated blocks under `--strict`; a boost kept out of the inlined hot code in a shippable form; evidence so far
    in PROPOSAL 4.2 and 4.8 (section 1, "Item 7 research (2026-12-06 / 07)"). R8 RAN 2026-12-08: one research burst,
-   no source edit, no planner pass; its PROPOSAL is .handoff/PROPOSAL-item10.md (gitignored). Result: no boost form is
+   no source edit, no planner pass; its PROPOSAL is .handoff/archive/item10/PROPOSAL-item10.md (gitignored). Result: no boost form is
    ready for a planner. DETERMINISTIC, all passed: the boost keeps the read counts above on the 1.0.4 base, keeps the
    1.0.4 read-count gates (the 20n rows hold; the pinned pair killer < 60n) and the fallback oracle, stays at 0
    B/op and changes no output value; it changes 2 of the 63 scratchpad digests of the parity grid
@@ -309,7 +309,7 @@ Claims that do NOT hold:
    (End of the ruling text.) Item 10 stayed open behind R9. No planner pass for it before that rung (item 10's R9; not
    item 7's run R9 of 2026-12-07) was run and ruled. R9 was split into R9a (the cost question) and R9b (the trigger
    variants). R9a RAN 2026-12-08: two research bursts (one session), no source edit, no planner pass; its PROPOSAL is
-   .handoff/PROPOSAL-item10-v2.md (gitignored), sha256 prefix 9975cde2. STATISTICAL: ONE local QUIET `--strict` run
+   .handoff/archive/item10/PROPOSAL-item10-v2.md (gitignored), sha256 prefix 9975cde2. STATISTICAL: ONE local QUIET `--strict` run
    (2026-12-08T23:40:44Z .. 23:43:55Z, exit 0; K = 11 interleaved rounds; five 1.0.4 control instances, three module
    instances per column; node v26.8.2; one host, one node version, one run: a measurement, no hosted workflow), read
    once by the rule fixed before the run (the 5% rule plus the second flag of Q10-3 (a)). Columns: DET_ONLY (the
@@ -337,7 +337,7 @@ Claims that do NOT hold:
    split). Item 10 stayed open behind R9c (research only; no source edit, no planner pass); R9b (the trigger variants,
    part (2) of Q10-2 (a)) waited for R9c and was to run only if R9c found a size threshold; no planner pass for item
    10 before R9c was run and ruled. R9c RAN 2026-12-09: one research burst, no source edit, no planner pass; its
-   PROPOSAL is .handoff/PROPOSAL-item10-v3.md (gitignored), sha256 prefix c2f3d8af. Columns (DETERMINISTIC): P1 .. P5
+   PROPOSAL is .handoff/archive/item10/PROPOSAL-item10-v3.md (gitignored), sha256 prefix c2f3d8af. Columns (DETERMINISTIC): P1 .. P5
    = 1.0.4 with a pad that can never run in `_quickSelect` (one executed compare per call), 165 / 177 / 189 / 201 /
    213 bytecodes on node v26.8.2 (1.0.4: 146); anchors from R9a: PAD_QS 213, A9SEP 211. Each P column reads 1.0.4's
    integer read count in 82 of 82 cells, pad counter 0. Instrument step (A/A, 1.0.4 bytes only): seven variants, each
@@ -370,8 +370,8 @@ Claims that do NOT hold:
    Q10-1 (a), if no form is clean on both lanes the recommendation is to decline. (End of the ruling text.) Item 10
    stayed open behind R9b (research only; no source edit, no planner pass); no planner pass for item 10 before R9b
    was run and ruled. R9b RAN 2026-12-09: one research burst, no source edit, no planner pass; its PROPOSAL is
-   .handoff/PROPOSAL-item10-v4.md (gitignored), sha256 prefix 8301f1fe; pre-registered in
-   .handoff/research/item10/INTAKE-r9b.md (sha256 prefix 2375e56e, logged before any candidate was loaded). Step 0
+   .handoff/archive/item10/PROPOSAL-item10-v4.md (gitignored), sha256 prefix 8301f1fe; pre-registered in
+   .handoff/archive/item10/research/item10/INTAKE-r9b.md (sha256 prefix 2375e56e, logged before any candidate was loaded). Step 0
    (DETERMINISTIC): twelve named forms (exit kinds SEP / OUT / IN x triggers T16 = 15/16 instead of 7/8, T2 = two
    bad splits in a row, TMIN = a larger minimum range) built with `_quickSelect` at or under 201 bytecodes on node
    v26.8.2 (193 .. 200; 1.0.4: 146); each named form rewrites 1.0.4's `const n = right - left + 1;` line to `let len
@@ -395,7 +395,7 @@ Claims that do NOT hold:
    and sawtooth windows keep 1.0.3's cost; the research (R8, R9a, R9c, R9b) stays on disk. Next: one docs unit
    (ROADMAP item 10 + status line). (End of the ruling text.) Not chosen: (b) "Park item 10"; (c) "One more rung,
    R9d: SEP_T16 and OUT_T16 only". Item 10 is CLOSED: DECLINED (2026-12-09, Q10-7 (a)). No planner pass; no source
-   edit; StatsMath.js is unchanged by item 10. The research stays on disk under .handoff/research/item10/
+   edit; StatsMath.js is unchanged by item 10. The research stays on disk under .handoff/archive/item10/research/item10/ (moved 2026-12-10)
    (gitignored). This docs unit is the "one docs unit" the ruling names.
 
 ### Item 7 research (2026-12-06 / 07)
@@ -563,8 +563,10 @@ Next (written before implementation; planned, implemented and released as 1.0.4 
 item 10 above. R9a ran on 2026-12-08 and Q10-5 is ruled (b) (item 10 above). R9c ran on 2026-12-09 and Q10-6 is ruled
 (a) (item 10 above). R9b ran on 2026-12-09 and Q10-7 is ruled (a): item 10 is DECLINED (item 10 above). Next now:
 nothing scheduled. Open and not scheduled: F1 of the item 7 qa (`_partition`'s `mid = (left + right) >>> 1` wraps
-for a window of at least 2^31 + 2 samples; D2 above), D1's deferred re-bench (section 3; item 8) and Q1's F1 / F2
-doc sentences (section 3). The Open list above (research notes of item 7) is unchanged.
+for a window of at least 2^31 + 2 samples; D2 above), D1's deferred re-bench, retargeted 2026-12-10 to the current
+shipped build (section 3; item 8). Q1's F1 / F2 doc sentences are written in CHANGELOG [Unreleased] (2026-12-10, not
+yet released; section 3); README / CHANGELOG [Unreleased] also state that hump / valley / sawtooth windows keep 1.0.3's
+read cost (2026-12-10, unreleased). The Open list above (research notes of item 7) is unchanged.
 
 ## 2. Suite-law gaps seen while reading (not in scope of item 1; each needs its own decision)
 - Tests run on vitest (package.json devDependencies, `"test": "vitest run"`); suite law is `node:test` only. DONE in 1.0.2 (node:test, R1).
@@ -588,6 +590,6 @@ doc sentences (section 3). The Open list above (research notes of item 7) is unc
 - R14: the strict integer guard is kept over R11's literal form: it rejects "3", 2.5, null and true; -0 = empty window; BigInt / Symbol count -> `TypeError`.
 - R15: `test/qa-boundary.test.mjs` uses the real `@zakkster/lite-ring-buffer` via a local suite symlink.
 - Decision (e): after `destroy()`, a call that reads the ring throws `TypeError`.
-- D1 (2026-12-06): 1.0.3 ships without a re-bench. The README / llms.txt speed cells stay the numbers measured on the 1.0.2 build (sha256 e2d21cc5), labelled as such; a quiet `run --strict` re-bench on the 1.0.3 build (section 1, item 8) stays deferred.
-- Q1 (2026-12-06): 1.0.3 ships as prepared. qa findings F1 (a count >= 2^32 throws `RangeError` in every case) and F2 (an object count that cannot be converted to a number or a string throws the conversion's own error) both fail closed; their doc sentences are fillers for a later patch.
+- D1 (2026-12-06): 1.0.3 ships without a re-bench. The README / llms.txt speed cells stay the numbers measured on the 1.0.2 build (sha256 e2d21cc5), labelled as such; a quiet `run --strict` re-bench on the 1.0.3 build (section 1, item 8) stays deferred. Retargeted 2026-12-10 (maintainer, in chat): "Retarget, stay deferred (Recommended)" -- "ROADMAP edit this burst: D1's 1.0.3 target is superseded by 1.0.4; the open item becomes 'a quiet --strict re-bench of the README speed cells on the current shipped build', still deferred. Cells stay labelled 1.0.2 (law 13). No timed run." Reason: 1.0.4 (ccaecbd) replaced the 1.0.3 build; its release check (bench/release-check.mjs, R1 2026-12-08) times compute() / quantile(0.5) as ratios against 1.0.3 and does not re-measure the README speed cells (README :237-274, bench/bench.mjs), which stay a 1.0.2-build measurement (sha256 e2d21cc5; README.md:274 and llms.txt:51 say so). The re-bench now targets the current shipped build.
+- Q1 (2026-12-06): 1.0.3 ships as prepared. qa findings F1 (a count >= 2^32 throws `RangeError` in every case) and F2 (an object count that cannot be converted to a number or a string throws the conversion's own error) both fail closed; their doc sentences are fillers for a later patch. Doc sentences written 2026-12-10 (CHANGELOG [Unreleased], README, llms.txt, StatsMath.d.ts); ship in the next release.
 - Item 7 (introselect guard, section 1): research done, implemented 2026-12-07 (see its Status line); the release-gating run R1 ran once on 2026-12-08 ("VERDICT: PASS (exit 0)") and the guard shipped in 1.0.4 (ccaecbd): item 7 is CLOSED for 1.0.4. Written as "stays OPEN pending a research burst"; research done and RULED 2026-12-07 (Q7-12: 2026-12-08): section 1, "Item 7 research (2026-12-06 / 07)".

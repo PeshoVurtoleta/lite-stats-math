@@ -199,9 +199,9 @@ dialog, 2026-12-09T05:23Z): item 10 closes as declined by Q10-1 (a); not chosen:
 rung, R9d: SEP_T16 and OUT_T16 only". Hump, valley and sawtooth windows keep 1.0.3's cost (#54). No planner pass, no
 source edit: StatsMath.js is unchanged by item 10. Each timing is one local run on one host, one node: STATISTICAL, a
 measurement. Evidence: 35f62e5, 15a34f5, 5aa735a, 24614ae; ROADMAP section 1 item 10; HISTORY item10-R8, item10-R9a,
-item10-R9a2, item10-R9c, item10-R9b, item10-R9b-u1; `.handoff/PROPOSAL-item10.md`, `-v2.md`, `-v3.md`, `-v4.md`
-(sha256 prefixes c7a7985c, 9975cde2, c2f3d8af, 8301f1fe as the ROADMAP gives them), `.handoff/research/item10/`
-(local, untracked).
+item10-R9a2, item10-R9c, item10-R9b, item10-R9b-u1; `.handoff/archive/item10/PROPOSAL-item10.md`, `-v2.md`, `-v3.md`,
+`-v4.md` (sha256 prefixes c7a7985c, 9975cde2, c2f3d8af, 8301f1fe as the ROADMAP gives them),
+`.handoff/archive/item10/research/item10/` (local, untracked).
 
 **#10 Code changes declined; the behaviour is documented instead (1.0.2 to 1.0.4).** R12: a window mixing +Infinity
 and -Infinity gives avg NaN (`Infinity + -Infinity`), documented, no code change (min -Infinity, max +Infinity). R13:
@@ -225,10 +225,10 @@ HISTORY 1.0.3-s3, 1.0.3-s4.
 
 **#12 D1: 1.0.3 ships without a re-bench; the speed cells stay labelled as the 1.0.2 build.** The README / llms.txt
 speed cells stay the numbers measured on the 1.0.2 build (sha256 e2d21cc5), labelled as such; a quiet `run --strict`
-re-bench on the 1.0.3 build stays deferred (#50). The README m3killer cells likewise stay a measurement of the 1.0.2
-build, before the guard (CHANGELOG [1.0.4] Documented). Rule: a number is labelled by the build it measured (law 13).
-Ruled: D1, maintainer, 2026-12-06. Evidence: bc73d75; ROADMAP section 3 D1; CHANGELOG [1.0.4] Documented;
-`.handoff/bench/RUN-20261206T061726Z.txt` (local, untracked).
+re-bench on the 1.0.3 build stays deferred (#50); retargeted 2026-12-10 to the current shipped build (#50). The README
+m3killer cells likewise stay a measurement of the 1.0.2 build, before the guard (CHANGELOG [1.0.4] Documented). Rule: a
+number is labelled by the build it measured (law 13). Ruled: D1, maintainer, 2026-12-06. Evidence: bc73d75; ROADMAP
+section 3 D1; CHANGELOG [1.0.4] Documented; `.handoff/bench/RUN-20261206T061726Z.txt` (local, untracked).
 
 **#13 Leads not taken: unit plan item 6 dropped; the min === max shortcut not adopted.** Item 6 (the p99 select on
 [idx01, count-1]) was DROPPED 2026-12-04: it trims about 1% of the range (gain about 1%, nominal). Round 5's if (min
@@ -373,7 +373,7 @@ at 201 CLEAN, A9SEP at 211 KILL on 20 rows). Limits stated by the ROADMAP: a pro
 between two columns 12 bytecodes apart; no trace and no mechanism; lane compute ended at load1 2.60 above the lock's
 NOISY bound. Rule: law 6; forms built for item 10 were limited to 201 bytecodes or fewer (Q10-6 (a) step 0). Evidence:
 15a34f5; 5aa735a; 24614ae; ROADMAP section 1 item 10; HISTORY item10-R9a2, item10-R9c, item10-R9b;
-`.handoff/PROPOSAL-item10-v2.md`, `-v3.md`, `-v4.md` (local, untracked).
+`.handoff/archive/item10/PROPOSAL-item10-v2.md`, `-v3.md`, `-v4.md` (local, untracked).
 
 **#25 Control instances of one build differ in compiled state (R9a, named, not proven as the cause).** On compute()
 1.0.4's own instances split (6.5% to 34.7% in R8; "in R8e on one of the three pre-fire rows already"). R8's inference
@@ -634,12 +634,18 @@ the F1 of Q1 (#51). D2 (2026-12-08, plan addendum A16): "Defer past 1.0.4 (Recom
 later item. Evidence: ROADMAP section 1 (D2, "Next"); HISTORY item7-u1-finish.
 
 **#50 D1's deferred quiet re-bench (OPEN).** The README / llms.txt speed cells are the 1.0.2 build's numbers
-(REPORTED, one quiet run 2026-12-06, node v26.8.2); not re-measured on the 1.0.3 or the guarded build (#12). Evidence:
-ROADMAP section 3 D1, section 1 item 8.
+(REPORTED, one quiet run 2026-12-06, node v26.8.2); not re-measured on the 1.0.3 or the guarded build (#12).
+Retargeted 2026-12-10 (maintainer, in chat): "Retarget, stay deferred (Recommended)" -- the 1.0.3 target is superseded
+by 1.0.4; the open item is a quiet `--strict` re-bench of the README speed cells on the current shipped build, still
+deferred; cells stay labelled 1.0.2 (law 13); no timed run. Why: 1.0.4's release check times compute() / quantile(0.5)
+as ratios against 1.0.3 and does not re-measure the README speed cells. Evidence: ROADMAP section 3 D1, section 1 item
+8.
 
-**#51 Q1's F1 / F2 doc sentences (OPEN).** A count >= 2^32 throws RangeError in every case (F1); an object count that
-cannot be converted to a number or a string throws the conversion's own error (F2). Both fail closed; no doc sentence
-exists yet. Evidence: ROADMAP section 3 Q1.
+**#51 Q1's F1 / F2 doc sentences (doc sentences written 2026-12-10, unreleased).** A count >= 2^32 throws RangeError in
+every case (F1); an object count that cannot be converted to a number or a string throws the conversion's own error
+(F2). Both fail closed. The sentences are written in CHANGELOG [Unreleased], README, llms.txt and StatsMath.d.ts, tier
+"probed in the 1.0.3 qa, not gated" (node v26.8.2, 2026-12-06); they ship in the next release. Evidence: ROADMAP
+section 3 Q1.
 
 **#52 Item 7 research: causes unknown (OPEN, all five).** Why 1.0.3 speeds up on sorted@4096 across repeated blocks
 (and on hump / valley at 1024 after block one, #28); why tri2@1024 costs 9% in a first block with the same reads; why
@@ -657,8 +663,11 @@ R1's reported rows (passes 2 and 4: 1.085 and 1.070) and not re-run; the release
 
 **#54 Hump, valley and sawtooth windows keep 1.0.3's cost (known limit; item 10 declined).** About 1.5 * log2(n) * n
 at the middle quantiles (#29); the item 7 guard does not change it; no boost form at or under 201 bytecodes was clean
-on both lanes (#9). Q10-7 (a). README / CHANGELOG say nothing about these windows; a sentence is a pending maintainer
-decision. Evidence: 24614ae; ROADMAP section 1 item 10; `.handoff/NEXT.md decision 3 (local, untracked)`.
+on both lanes (#9). Q10-7 (a). README (Quantile selection) and CHANGELOG [Unreleased] now say so (2026-12-10,
+unreleased): element reads, not time; REPORTED read counts of R8 (hump 28.164, valley 24.295, half-sine 25.978, saw2
+27.256, tri2 15.520, uniform 3.723 per window element; n = 65536, one select at p50, one run, not gated in `npm test`);
+a pivot fix was measured and not adopted. Evidence: 24614ae; ROADMAP section 1 item 10; `.handoff/NEXT.md decision 3
+(local, untracked)`.
 
 **#55 The compute() cost mechanism is not established (OPEN).** R9a: cause NOT FOUND; R9c / R9b: a threshold on node
 v26.8.2 only (#24); no trace, no mechanism; why 1.0.4's own instances split is named (#25), not proven. Evidence:

@@ -1,7 +1,7 @@
 # lite-stats-math -- ROADMAP
 
 Created 2026-12-04 (from the LiteUtils main session, on the maintainer's request) to hold the quickselect item
-below. Not shipped (package.json `files` is an explicit list without it). Current release: 1.0.4 (ccaecbd, published 2026-12-08 on the maintainer's word; it ships the item 7 guard). Previous release: 1.0.3 (bc73d75, published 2026-12-06; fix commit 86b5d39); rulings R10-R15, D1 and Q1 in section 3. Item 7 (worst-case guard): RULED 2026-12-07, implemented 2026-12-07 (planned in .handoff/PLAN-1.0.4-item7.md; code + tests a24cca4, docs c4be592; the bench control, the bench self-check change and bench/release-check.mjs are the 1.0.4 cycle's bench unit); Q7-12 RULED 2026-12-08 (third waiver: the release check reports saw2 and tri2 at n = 1024 and no longer gates them); R1 (the ONE release-gating run of bench/release-check.mjs) ran once on 2026-12-08, "VERDICT: PASS (exit 0)": 65 of the 84 gated rows judged and none of them flagged, 19 demoted as noisy and not judged ("R1 result" below); README / CHANGELOG state the result (9bd2b54; the A11 (4) doc step); released as 1.0.4 (ccaecbd, published 2026-12-08 on the maintainer's word); item 7 is CLOSED for 1.0.4 (section 1, "Item 7 research (2026-12-06 / 07)"). Open: item 10 (pivot boost; section 1, unit plan item 10): research rung R8 RAN 2026-12-08 (no boost form is ready for a planner); Q10-1 .. Q10-3 RULED 2026-12-08, all (a): held for one cause rung, R9 (research only); no planner pass.
+below. Not shipped (package.json `files` is an explicit list without it). Current release: 1.0.4 (ccaecbd, published 2026-12-08 on the maintainer's word; it ships the item 7 guard). Previous release: 1.0.3 (bc73d75, published 2026-12-06; fix commit 86b5d39); rulings R10-R15, D1 and Q1 in section 3. Item 7 (worst-case guard): RULED 2026-12-07, implemented 2026-12-07 (planned in .handoff/PLAN-1.0.4-item7.md; code + tests a24cca4, docs c4be592; the bench control, the bench self-check change and bench/release-check.mjs are the 1.0.4 cycle's bench unit); Q7-12 RULED 2026-12-08 (third waiver: the release check reports saw2 and tri2 at n = 1024 and no longer gates them); R1 (the ONE release-gating run of bench/release-check.mjs) ran once on 2026-12-08, "VERDICT: PASS (exit 0)": 65 of the 84 gated rows judged and none of them flagged, 19 demoted as noisy and not judged ("R1 result" below); README / CHANGELOG state the result (9bd2b54; the A11 (4) doc step); released as 1.0.4 (ccaecbd, published 2026-12-08 on the maintainer's word); item 7 is CLOSED for 1.0.4 (section 1, "Item 7 research (2026-12-06 / 07)"). Open: item 10 (pivot boost; section 1, unit plan item 10): research rung R8 RAN 2026-12-08 (no boost form is ready for a planner); Q10-1 .. Q10-3 RULED 2026-12-08, all (a): held for one cause rung, R9 (research only); R9a (the cost half of R9) RAN 2026-12-08 (no form clean on both lanes; cause of the compute() cost NOT FOUND); Q10-5 RULED 2026-12-09, (b): one more rung, R9c, the size threshold (research only); R9b waits for R9c; no planner pass.
 
 ## 1. Quickselect: fix the O(n^2) duplicate case (next patch, 1.0.2)
 
@@ -306,7 +306,36 @@ Claims that do NOT hold:
    SLOWEST instance, whatever the control's spread; five control instances instead of three; per-instance ns in the
    log. Research rungs of item 10 only; the 1.0.4 release check (bench/release-check.mjs) is unchanged.
    (End of the ruling text.) Item 10 stays open behind R9. No planner pass for it before that rung (item 10's R9; not
-   item 7's run R9 of 2026-12-07) is run and ruled.
+   item 7's run R9 of 2026-12-07) is run and ruled. R9 was split into R9a (the cost question) and R9b (the trigger
+   variants). R9a RAN 2026-12-08: two research bursts (one session), no source edit, no planner pass; its PROPOSAL is
+   .handoff/PROPOSAL-item10-v2.md (gitignored), sha256 prefix 9975cde2. STATISTICAL: ONE local QUIET `--strict` run
+   (2026-12-08T23:40:44Z .. 23:43:55Z, exit 0; K = 11 interleaved rounds; five 1.0.4 control instances, three module
+   instances per column; node v26.8.2; one host, one node version, one run: a measurement, no hosted workflow), read
+   once by the rule fixed before the run (the 5% rule plus the second flag of Q10-3 (a)). Columns: DET_ONLY (the
+   detection alone, with an exit that does nothing new), PAD_QS (1.0.4 with `_quickSelect` padded to the candidates'
+   bytecode length: size alone), and the two exit-path forms A9OUT and A9SEP. Verdicts. Lane compute(): 5 of the 35
+   gated rows judged (30 noisy); every column trips the kill rule: DET_ONLY on 1 row, PAD_QS on 15, A9OUT on 14, A9SEP
+   on 15. Lane quantile(0.5): 11 of 35 judged (24 noisy); DET_ONLY, PAD_QS and A9OUT get NO VERDICT (no flagged row,
+   too few judged rows); A9SEP trips the kill rule on 1 row (levels16 at n = 4096, 1.078). No form is clean on both
+   lanes (the test of Q10-1 (a)). Pooled ratio to 1.0.4, median over the 35 gated rows: compute() 1.079 / 1.104 /
+   1.105 / 1.092 (DET_ONLY / PAD_QS / A9OUT / A9SEP); quantile(0.5) 1.001 / 1.003 / 1.003 / 1.014. The cause of the
+   compute() cost by the pre-registered decision table: NOT FOUND (the cost reproduces in both exit forms and in
+   PAD_QS; DET_ONLY trips the kill rule on 1 row, below the table's bar of 7); mechanism not established. Why 1.0.4's
+   own instances split on compute(): the R8 inference (the class shared with the SLOW control) is not confirmed;
+   named instead: the compiled state differs between control instances -- the first-loaded control instance has the
+   standalone `_calcQuantile` as TurboFan code, the other four as Maglev code, in every gated row. On quantile(0.5)
+   the control is split too (tight in 11 of 35 rows) with no status difference and no named cause. Post hoc (not the
+   rule's verdict): the two columns that hold no boost are slow on compute() too, so the cost tracks the 211 .. 214
+   bytecode size class of `_quickSelect`, boost or no boost; size is not separated from those columns' history.
+   RULED 2026-12-09T00:03Z (maintainer, in chat, by choosing the option in the burst's question dialog; ruled on the
+   PROPOSAL text at sha 9975cde2, section 4; option text = ruling text): Q10-5 = (b) "One more rung, R9c: the size
+   threshold": research only. PAD columns at four sizes between 146 and 213 bytecodes, and first a repaired instrument
+   (the control's first-loaded instance and the q50 control's split, 2.4), pre-registered; ONE strict run. It answers
+   whether ANY added size is free on compute(): if none is, decline; if a threshold exists, R9b runs with forms under
+   it. R9b waits. (End of the ruling text.) "2.4" is section 2, item 4 of PROPOSAL-item10-v2.md (the q50 control's
+   split). Item 10 stays open behind R9c (research only; no source edit, no planner pass); R9b (the trigger variants,
+   part (2) of Q10-2 (a)) waits for R9c and runs only if R9c finds a size threshold; no planner pass for item 10
+   before R9c is run and ruled.
 
 ### Item 7 research (2026-12-06 / 07)
 Status: RULED 2026-12-07 (Q7-1 .. Q7-11). Research only; no tracked file was edited (that describes the research burst). Implementation: implemented 2026-12-07 (planned in .handoff/PLAN-1.0.4-item7.md; code + tests a24cca4, docs c4be592; the bench control, the bench self-check change and bench/release-check.mjs are the 1.0.4 cycle's bench unit); Q7-12 RULED 2026-12-08 (third waiver: the release check reports saw2 and tri2 at n = 1024 and no longer gates them); R1 (the ONE release-gating run of bench/release-check.mjs) ran once on 2026-12-08, "VERDICT: PASS (exit 0)": 65 of the 84 gated rows judged and none of them flagged, 19 demoted as noisy and not judged ("R1 result" below); README / CHANGELOG state the result (9bd2b54; the A11 (4) doc step); released as 1.0.4 (ccaecbd, published 2026-12-08 on the maintainer's word); item 7 is CLOSED for 1.0.4. Build under test in the research:
@@ -470,8 +499,8 @@ Open (none blocks the planner):
 8. RESULTS.md has no r9 section and its r1s table has no per-instance flag column.
 
 Next (written before implementation; planned, implemented and released as 1.0.4 since, see the Status line): the planner pass for the 1.0.4 patch (Q7-8 (a)); the coder burst is a separate session; the pivot boost is
-item 10 above. R8 ran on 2026-12-08 and its Q-ids are ruled (item 10 above). Next now: item 10's cause rung R9
-(research only, Q10-1 (a); scope Q10-2 (a)); it starts only on the maintainer's word.
+item 10 above. R9a ran on 2026-12-08 and Q10-5 is ruled (b) (item 10 above). Next now: item 10's rung R9c, the size
+threshold (research only, Q10-5 (b)); R9b waits for it; R9c starts only on the maintainer's word.
 
 ## 2. Suite-law gaps seen while reading (not in scope of item 1; each needs its own decision)
 - Tests run on vitest (package.json devDependencies, `"test": "vitest run"`); suite law is `node:test` only. DONE in 1.0.2 (node:test, R1).

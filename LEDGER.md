@@ -94,7 +94,8 @@ note of this file).
 ## A. Designs refused / declined
 
 Family A1 -- partition and selection schemes (#1 to #5). Family A2 -- worst-case guards (#6 to #8). Family A3 -- the
-pivot boost (#9). Family A4 -- code changes declined or documented only, and leads not taken (#10 to #13).
+pivot boost (#9). Family A4 -- code changes declined or documented only, and leads not taken (#10 to #13). Family A5 --
+the accumulator split of compute() (#63).
 
 **#1 Round 2: the 3-way Dutch-National-Flag partition (NEW) declined; Hoare wins.** On n = 4096 (PRELIMINARY: one
 host, quiet-lock QUIET, K = 9 interleaved rounds, median ns per op: copy the window, select p01, then p99), NEW was
@@ -104,7 +105,7 @@ reverse the upper part so the next median-of-three sees a poor sample). It fixed
 7,214,192 ns). HOARE (scans stop on elements equal to the pivot) beat 1.0.1 on every dataset: 1.27x uniform, 1.29x
 sorted, 2.10x reverse, 703x constant, 3.72x levels16, 1.40x frametime. Rule: a duplicate fix must also hold on
 monotone windows, which are realistic telemetry (a ramp, a warming-up metric). Evidence: ROADMAP section 1 "Candidates
-measured", "Reading"; `.handoff/research/quickselect/RESULTS-4way.txt` (local, untracked).
+measured", "Reading"; `.handoff/archive/1.0.2/research/quickselect/RESULTS-4way.txt` (local, untracked).
 
 **#2 Round 3: hand-inlining `_partition` into `_quickSelect` declined; proposal 2 (separate `_partition` method)
 adopted.** Proposal 2 beat 1.0.1 on every dataset at n = 4096 (PRELIMINARY; quiet-lock QUIET load1 1.87-1.95, K = 9;
@@ -115,21 +116,21 @@ the A/A spread. Reason, from `node --trace-turbo-inlining`: TurboFan inlines `_p
 `_partition` stays small and monomorphic. Rule: do not hand-inline what TurboFan already inlines (law 6; #22). Ruled:
 "adopt proposal 2 verbatim" was the decision lead; the unit plan (item 2, "Do not hand-inline `_partition`") made it
 the 1.0.2 shape. Evidence: 70d829a; ROADMAP section 1 "Round 3", unit plan item 2;
-`.handoff/research/quickselect/inlining-trace.txt` (local, untracked).
+`.handoff/archive/1.0.2/research/quickselect/inlining-trace.txt` (local, untracked).
 
 **#3 Round 3: sorting instead of selecting declined.** `Float32Array.prototype.sort()` plus two reads costs 4.8x (n =
 64), 5.6x (1024), 9.1x (4096) and 5.8x (65536) the time of two Hoare selects on uniform data (bench4.mjs; REPORTED,
 PRELIMINARY). Rule: the quantile path stays a select. Evidence: ROADMAP section 1 "Round 3";
-`.handoff/research/quickselect/RESULTS-sort-vs-select.txt` (local, untracked).
+`.handoff/archive/1.0.2/research/quickselect/RESULTS-sort-vs-select.txt` (local, untracked).
 
-**#4 Round 4: Tukey's ninther, Bentley-McIlroy and median of medians as the method declined.** PRELIMINARY, P2 /
-column, ranges over n = 1024 and 4096: ninther 0.75x to 1.06x (no gain, as the NOMINAL comparison count predicted for
-an extreme quantile: even a perfect median pivot saves at most about 5%); Bentley-McIlroy about 0.6x on every dataset
-except all-constant (1.03x / 1.07x / 1.14x at n = 1024 / 4096 / 65536; the ROADMAP's 1.03x-1.14x spans the sizes);
-median of medians as the primary method 5x to 11x slower. As an introselect fallback only, median of medians bounded
-the killer (1.2 ms to 79 us at n = 4096) but the INTRO build cost 10% to 37% on normal data; the extra cost (the 2 *
-bitlen(n) budget or the extra call layer) was "not diagnosed". Rule: pivot refinements do not pay when the target
-quantile is extreme. Evidence: ROADMAP section 1 "Round 4"; `.handoff/research/quickselect/RESULTS-round4.txt` (local,
+**#4 Round 4: Tukey's ninther, Bentley-McIlroy and median of medians as the method declined.** PRELIMINARY, P2 / column,
+ranges over n = 1024 and 4096: ninther 0.75x to 1.06x (no gain, as the NOMINAL comparison count predicted for an extreme
+quantile: even a perfect median pivot saves at most about 5%); Bentley-McIlroy about 0.6x on every dataset except
+all-constant (1.03x / 1.07x / 1.14x at n = 1024 / 4096 / 65536; the ROADMAP's 1.03x-1.14x spans the sizes); median of
+medians as the primary method 5x to 11x slower. As an introselect fallback only, median of medians bounded the killer
+(1.2 ms to 79 us at n = 4096) but the INTRO build cost 10% to 37% on normal data; the extra cost (the 2 * bitlen(n)
+budget or the extra call layer) was "not diagnosed". Rule: pivot refinements do not pay when the target quantile is
+extreme. Evidence: ROADMAP section 1 "Round 4"; `.handoff/archive/1.0.2/research/quickselect/RESULTS-round4.txt` (local,
 untracked).
 
 **#5 Rounds 4 and 5: Floyd-Rivest and the shared first partition not adopted for 1.0.2; the neon drop's "adopt
@@ -144,8 +145,8 @@ nearlyConst: FR_GUARD nearlyConst 0.70x at n = 4096; n = 64 0.74x to 0.91x; n = 
 a Floyd-Rivest minor needs a pre-registered round 6 with: integer PRNG; a fix for nearlyConst and n <= 512 measured on
 the exact shipping candidate; allocation-diff v3 ZERO on that candidate; node 22 / 24 / 26; an antiqsort built against
 that candidate; a release-time statistical gate. No round 6 is scheduled in the ROADMAP; no ruling after the decision
-lead is recorded for it. Evidence: ROADMAP section 1 "Round 4", "Round 5"; `.handoff/research/neon/`,
-`.handoff/research/neon-review/REVIEW-OPUS-R5.md` (local, untracked); HISTORY 1.0.2-s1.
+lead is recorded for it. Evidence: ROADMAP section 1 "Round 4", "Round 5"; `.handoff/archive/1.0.2/research/neon/`,
+`.handoff/archive/1.0.2/research/neon-review/REVIEW-OPUS-R5.md` (local, untracked); HISTORY 1.0.2-s1.
 
 **#6 Guards on proposal 2 refused: INTRO, P2_WORK, P2_STALL, and the 8n budget of round 5.** INTRO (2 * bitlen(n)
 budget, then median-of-medians pivots) cost 10% to 37% on normal data (round 4, PRELIMINARY host); round 5's P2_WORK /
@@ -228,13 +229,49 @@ speed cells stay the numbers measured on the 1.0.2 build (sha256 e2d21cc5), labe
 re-bench on the 1.0.3 build stays deferred (#50); retargeted 2026-12-10 to the current shipped build (#50). The README
 m3killer cells likewise stay a measurement of the 1.0.2 build, before the guard (CHANGELOG [1.0.4] Documented). Rule: a
 number is labelled by the build it measured (law 13). Ruled: D1, maintainer, 2026-12-06. Evidence: bc73d75; ROADMAP
-section 3 D1; CHANGELOG [1.0.4] Documented; `.handoff/bench/RUN-20261206T061726Z.txt` (local, untracked).
+section 3 D1; CHANGELOG [1.0.4] Documented; `.handoff/archive/1.0.2/bench/RUN-20261206T061726Z.txt` (local, untracked).
 
 **#13 Leads not taken: unit plan item 6 dropped; the min === max shortcut not adopted.** Item 6 (the p99 select on
 [idx01, count-1]) was DROPPED 2026-12-04: it trims about 1% of the range (gain about 1%, nominal). Round 5's if (min
 === max) in compute() read 3.03x-3.05x on all-constant windows, 1.00x elsewhere (NOISY-grade load; REPORTED); the
 shipped file has no such shortcut and no ruling on it is recorded. Rule: a lead not taken is recorded with its
 measured gain and tier. Evidence: ROADMAP section 1 unit plan item 6, "Round 5" (Facts that hold; Decision lead).
+
+**#63 acc: accumulator split of compute() declined (Q-ACC1 (a), Q-ACC2 (a), Q-ACC3 (a)).** Tried: compute()'s one-pass
+loop (StatsMath.js:186-193 at 826ccf8, sha256 4c7f828a) split across 2-4 accumulators, five columns built from that file
+with only the loop replaced: U2 (unroll x2, nothing split, 8a2e1989), MM2 (min / max split, 13087508), S2 (sum x2,
+35854be1), S2MM2 (both, 082688db), S4 (sum x4, unroll x4, 6f5d8678); control CTL = 826ccf8, OLD = v1.0.4 (ccaecbd,
+1642f467); Apple M4 Pro, node v26.8.2. H-ZERO CONFIRMED (DETERMINISTIC): compute() keeps the FIRST-seen extreme on a tie
+and -0 === +0, so MM2 changes the sign of a zero min in 156 windows and of a zero max in 148, all zero ties (derived),
+e.g. [1, -0, +0] min -0 -> +0, while 186 / 186 package tests still passed (an unpinned output). H-EXACT CONFIRMED on the
+grid only (DETERMINISTIC, 6790 windows): the sum split is bit-identical to 1.0.4 where sum |v| < 2^53 * q (q = the
+window's smallest float32 quantum); "the exact sum fits 53 bits" is NOT the predicate: [2^60, 1, -2^60] gives CTL avg 0
+and S2 1/3. Drift appeared only on the synthetic wide / tinybig windows (max S2 676 ulp, S4 2338 ulp vs 1.0.4); outside
+the predicate bit-identity is unproven. Bytes (DETERMINISTIC): compute() "Bytecode length" 285 -> U2 458, MM2 494, S2
+466, S2MM2 505, S4 649, so every split form is past TurboFan's 460 single-callee limit. Inlining (DETERMINISTIC):
+TurboFan identical to CTL in every column; Maglev a real call in every column ("size (285) >= max-size (100)" for CTL,
+"exceeds bytecode limit" for MM2 / S2 / S2MM2 / S4); H-BUDGET (a caller inlining compute) was NOT tested. R3 torture
+PASS in every column (law 2 held). R4 (STATISTICAL, ONE `--strict` run, 04:56:15Z-05:02:13Z, host QUIET at start, load1
+1.92 -> 2.64 at end, one host): the compute lane, which decides, gave NO VERDICT (CTL's own instances spread > 0.05 in
+34 of 35 rows, 1 judged row, A/A rule not met), so every column is DECLINED for unreadability by the pre-registered
+INTAKE section 3, not for a measured slowdown or speed-up. The loop lane is REPORTED only (INTAKE section 3 bars it from
+deciding): S4 0.914-0.920 of CTL by judged-row medians (worst judged row 0.928), U2 1.042-1.058, S2 1.024-1.049, MM2
+1.036-1.048, S2MM2 1.030-1.056, all four KILL; the reading that unrolling x2 alone (U2) costs the loop and that S4's
+sums' share is not separable from its unroll x4 is post hoc interpretation, as PROPOSAL section 7 labels it. Rule: a
+split reduction is declined when it changes an output the suite does not pin (here the zero sign) or breaks bit-exact
+parity, whatever its speed; it bears on law 6 (bytes 285 -> 458-649), law 7 (control spread demoted 34 of 35 rows), law
+8 (no form clean on both lanes; the deciding lane void), law 9 (pre-registered rule, post hoc reading labelled), law 11
+(an oracle with === cannot see -0 versus +0; the zero sign was unpinned) and law 13 (numbers from this cycle's logs
+only). Ruling: Q-ACC1 (a) "Decline now (Recommended)" (MM2 and S2MM2 declined), Q-ACC2 (a) "Decide by rule after R4
+(Recommended)", Q-ACC3 (a) "No, parity stays (Recommended)" (bit-exact avg parity with 1.0.4 is binding, so no sum split
+can be adopted whatever R4 shows), Q-ACC4 (a) "LEDGER + test FILLERS (Recommended)"; maintainer, question dialog,
+2026-12-10T04:12:01Z. The zero sign is now pinned by test/zero-sign.test.mjs (exhaustive n <= 6 {+0, -0, 1, -1} grid,
+strict Object.is against a sequential oracle; MM2 fails it), added in the same commit stack. Related: #10 R4 (accepted
+vs 1.0.1) and #59 (REPORTED on the 1.0.4 fallback path) record the earlier zero-sign differences; #25 is the
+control-split pattern (named, not proven). Evidence: 826ccf8; `.handoff/PROPOSAL-acc.md`, `.handoff/research/acc/`
+(INTAKE.md, PROGRESS.md, logs/r4-compute.log, logs/r4-loop.log, cand/MANIFEST.txt) (local, untracked);
+`.handoff/acc-burst/evidence/r2-a.log`, `r2-b.log`, `r2-c.log` (local, untracked; zero-sign test runs: HEAD 4c7f828a
+pass, 1.0.4 1642f467 pass, MM2 13087508 fails 2 / 2 with 112 of 5460 windows per field); HISTORY acc.
 
 ---
 
@@ -322,18 +359,19 @@ section 1 "Status" R1 / R2 / R3.
 `_partition`'s `mid = (left + right) >>> 1` wraps once left + right >= 2^32, which needs a window of at least 2^31 + 2
 samples and a rank k >= 2^32 - count + 1; on 1.0.4, 7 of 9 such selects (entered at the internal range [2^31, 2^31 + d],
 d = 1..9) returned a wrong value without throwing. CONFIRMED in a research probe on a virtual Proxy window (one run,
-node v26.8.2, 2026-12-09; no real 8 GiB array was built; `.handoff/research/mid-wrap/logs/probe-20261209T221636Z.log`
-(local, untracked), not shipped). Fix on the cold path: the constructor throws `RangeError` (`LiteStatsMath: capacity
-must floor to an integer in [1, 2147483648] (got <input>)`, the raw input) when `Math.floor(capacity) > 2^31`, before
-the scratchpad is allocated; a Symbol capacity or an object whose string conversion throws still throws its conversion
-error (TypeError for a Symbol or Object.create(null)). A public contract change: 1.0.4 accepted those capacities. Gate:
-`test/capacity.test.mjs` (7 tests, a stubbed `Float32Array` so nothing large is allocated); the 1.0.4 build fails
-CAP3-CAP5 (run-fix log: `npm test` 186 tests, 186 pass, 0 fail; torture GATE ok). Rule: law 12; law 6 (fixed on the cold
-path, hot bytes identical); law 1 (the gate fails on the old build). Ruling: Q-MW1 (a) "Cap capacity at 2^31
-(Recommended)", maintainer, 2026-12-10, in chat, question dialog. Tier: DETERMINISTIC (the gate); the probe is
-DETERMINISTIC research, one run. Counts read at StatsMath.js 4c7f828a / test/capacity.test.mjs 11db2544; the 1.0.4 build
-is 32cffa7 = ccaecbd bytes (1642f467). Evidence: `.handoff/PROPOSAL-mid-wrap.md` (local, untracked); `.handoff/cap/`
-(local, untracked); CHANGELOG [Unreleased]; no commit sha yet.
+node v26.8.2, 2026-12-09; no real 8 GiB array was built;
+`.handoff/archive/1.0.5/mid-wrap/logs/probe-20261209T221636Z.log` (local, untracked), not shipped). Fix on the cold
+path: the constructor throws `RangeError` (`LiteStatsMath: capacity must floor to an integer in [1, 2147483648] (got
+<input>)`, the raw input) when `Math.floor(capacity) > 2^31`, before the scratchpad is allocated; a Symbol capacity or
+an object whose string conversion throws still throws its conversion error (TypeError for a Symbol or
+Object.create(null)). A public contract change: 1.0.4 accepted those capacities. Gate: `test/capacity.test.mjs` (7
+tests, a stubbed `Float32Array` so nothing large is allocated); the 1.0.4 build fails CAP3-CAP5 (run-fix log: `npm test`
+186 tests, 186 pass, 0 fail; torture GATE ok). Rule: law 12; law 6 (fixed on the cold path, hot bytes identical); law 1
+(the gate fails on the old build). Ruling: Q-MW1 (a) "Cap capacity at 2^31 (Recommended)", maintainer, 2026-12-10, in
+chat, question dialog. Tier: DETERMINISTIC (the gate); the probe is DETERMINISTIC research, one run. Counts read at
+StatsMath.js 4c7f828a / test/capacity.test.mjs 11db2544; the 1.0.4 build is 32cffa7 = ccaecbd bytes (1642f467).
+Evidence: `.handoff/archive/1.0.5/PROPOSAL-mid-wrap.md` (local, untracked); `.handoff/archive/1.0.5/cap/` (local,
+untracked); CHANGELOG [Unreleased]; no commit sha yet.
 
 ---
 
@@ -357,7 +395,7 @@ section 1 "Round 5" (Facts that hold); a24cca4; memory note `keyed-double-store-
 0.98x to 1.01x at n = 4096 (#2). The ROADMAP records the caveat: this holds while `_partition` stays small and
 monomorphic; a much larger body (over TurboFan's inlining budget) or several receiver shapes could stop it. Tier:
 trace lines DETERMINISTIC on node v26.8.2 only. Rule: law 6. Evidence: 70d829a; ROADMAP section 1 "Round 3";
-`.handoff/research/quickselect/inlining-trace.txt` (local, untracked).
+`.handoff/archive/1.0.2/research/quickselect/inlining-trace.txt` (local, untracked).
 
 **#23 A rarely-run branch can cost the whole function after it fires (item 7 research, 2026-12-06).** The pivot boost
 read at parity until it first fired; after that `quantile(0.5)` was 9% to 38% slower on scan-heavy windows (sorted,
@@ -479,24 +517,23 @@ Added, [1.0.4] Added; HISTORY item7-u1-finish.
 **#34 Benchmark data from a float-multiply LCG is periodic (data-quality correction, 2026-12-04).** Every bench script
 of rounds 2 to 5 drew "random" data from `seed = (seed * 1103515245 + 12345) >>> 0` with no `Math.imul`; the product
 exceeds 2^53, so low bits are lost. The round-5 review measured cycle lengths of 419 and 6063 for the seeds it checked
-(12345, the seed of rounds 3-4, gives 6063) and the low 3 bits never set. At n <= 4096 a "uniform" window is one
-stretch of that cycle; at n = 65536 the data repeats, so every n = 65536 "uniform" / "levels16" / "frametime" timing
-in rounds 4 and 5 ran on periodic input. Read counts at 65536 match a true uniform (xorshift probe: P2 6.14 against
-6.28 reads per element); the timings on a true uniform are UNVERIFIED (#58). Rule: an integer PRNG (`Math.imul` LCG or
-xorshift) with a recorded seed (the item 7 research used xorshift32, seed 0x9E3779B9); also, "0 / 2,000 false
-triggers" over seeds giving about 420-430 distinct arrays, mostly rotations of one period-419 sequence, is not
-evidence. Tier: REPORTED. Evidence: ROADMAP section 1 "Data-quality correction"; `.handoff/research/neon-review/`
-(local, untracked).
+(12345, the seed of rounds 3-4, gives 6063) and the low 3 bits never set. At n <= 4096 a "uniform" window is one stretch
+of that cycle; at n = 65536 the data repeats, so every n = 65536 "uniform" / "levels16" / "frametime" timing in rounds 4
+and 5 ran on periodic input. Read counts at 65536 match a true uniform (xorshift probe: P2 6.14 against 6.28 reads per
+element); the timings on a true uniform are UNVERIFIED (#58). Rule: an integer PRNG (`Math.imul` LCG or xorshift) with a
+recorded seed (the item 7 research used xorshift32, seed 0x9E3779B9); also, "0 / 2,000 false triggers" over seeds giving
+about 420-430 distinct arrays, mostly rotations of one period-419 sequence, is not evidence. Tier: REPORTED. Evidence:
+ROADMAP section 1 "Data-quality correction"; `.handoff/archive/1.0.2/research/neon-review/` (local, untracked).
 
 **#35 Round 5's claims that did not hold, and an oracle without teeth.** The independent review (REVIEW-OPUS-R5.md)
-found: "branch prediction" as the cause of the over-2x speedup had no counter data (fewer reads alone explain 1.6x at
-n = 4096); the guard cost "0.0%-1.5%" was +4.7% on sorted at n = 4096; the proposed gate `reads/N < 30` sits below the
+found: "branch prediction" as the cause of the over-2x speedup had no counter data (fewer reads alone explain 1.6x at n
+= 4096); the guard cost "0.0%-1.5%" was +4.7% on sorted at n = 4096; the proposed gate `reads/N < 30` sits below the
 fallback's own cost (BFPRT 30.7-35.0, own-adversary 29.3-35.0) and would fail legitimate fallback paths; the oracle
-compared with `!==`, so -0 / +0 has no teeth (P2 and FR_GUARD return the other-signed zero on about 350 of 700 k
-values; cosmetic, not a regression). Every script sha in every manifest matched the file (CONFIRMED); INTAKE.md's
+compared with `!==`, so -0 / +0 has no teeth (P2 and FR_GUARD return the other-signed zero on about 350 of 700 k values;
+cosmetic, not a regression). Every script sha in every manifest matched the file (CONFIRMED); INTAKE.md's
 pre-registration sha 7ed8f64b was logged before the first run. Rule: law 1, law 11; a gate threshold is set above the
-guarded path's own legitimate cost. Tier: REPORTED (the drop's numbers; reviewer CONFIRMED the cells sampled).
-Evidence: ROADMAP section 1 "Round 5"; `.handoff/research/neon-review/REVIEW-OPUS-R5.md` (local, untracked).
+guarded path's own legitimate cost. Tier: REPORTED (the drop's numbers; reviewer CONFIRMED the cells sampled). Evidence:
+ROADMAP section 1 "Round 5"; `.handoff/archive/1.0.2/research/neon-review/REVIEW-OPUS-R5.md` (local, untracked).
 
 **#36 The release A/B check: how a STATISTICAL claim is gated once per release (item 7; Q7-7, Q7-10, Q7-12).**
 `bench/release-check.mjs` (not shipped, no npm script, outside `npm test`) compares the shipped file against the
@@ -515,7 +552,7 @@ patch (Recommended)" (the release vehicle, not the check), Q7-10 (a) "Re-time fi
 (maintainer, 2026-12-07 / 08); maintainer M1-floor choices "Add a floor" then "Half: 45 of 90" (plan addenda A6).
 STATISTICAL tier; host: none hosted (#56). Evidence: 1ffe076; a998b7f; 84ca698; f0cf5e7; ecbed55; aa4f81e; CHANGELOG
 [1.0.4] Added; ROADMAP section 1 item 7 (As implemented in bench/release-check.mjs); HISTORY groupb, m1-floor, w3;
-`.handoff/PLAN-1.0.4-item7.md` (local, untracked).
+`.handoff/archive/1.0.4/PLAN-1.0.4-item7.md` (local, untracked).
 
 **#37 The three waivers: a kill rule tripped, was waived each time, and each is a post hoc reading rule.** INTAKE's
 pre-registered rule ("a row > 5% slower on all 3 instances") tripped three times for the adopted guard. (1) Q7-1 (a) +
@@ -662,7 +699,7 @@ whole package for old phrasing after a doc edit; a claim names its tier. Evidenc
 (neon / Antigravity) recommended FR_GUARD; an independent Opus review reported NOT SUPPORTED as recommended (#5, #35)
 while confirming every script sha and the cells it sampled. Rule: a recommendation from an outside drop is read
 against its own pre-registered criteria. Evidence: ROADMAP section 1 "Round 5";
-`.handoff/research/neon-review/REVIEW-OPUS-R5.md` (local, untracked).
+`.handoff/archive/1.0.2/research/neon-review/REVIEW-OPUS-R5.md` (local, untracked).
 
 **#47 Freeze the controls: committed byte copies with a pinned sha.** The "before" build of 1.0.2 was frozen as
 `.handoff/archive/1.0.2/frozen/StatsMath-e043467.js` (local, untracked; `git show 23cddb4:StatsMath.js`, sha256

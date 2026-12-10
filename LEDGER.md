@@ -575,6 +575,43 @@ rule is fixed before the run and read once, and a reading after seeing the data 
 third-block reading; R9a's "the cost tracks the 211 .. 214 bytecode size class"; the three waivers, #37). Rule: law 9.
 Evidence: ROADMAP section 1 "Round 5", "Item 7 research", item 10; HISTORY item10-R8, item10-R9b.
 
+**#61 A refusal gate whose refused inputs are all integers cannot pin a message's raw-input clause (cap unit review r1,
+2026-12-10).** Reviewer mutant R4 (the cap message built with `(got ${n})`, the floored value, in place of `(got
+${capacity})`, the raw input) SURVIVED r1 with 7/7 passing: every refused input in CAP3-CAP5 was an integer, so n ===
+capacity and the "(got <input>)" clause was never pinned (CLASS LITERAL, gate teeth). The r1 fix added the row
+2^31 + 1.5; on the r2 head the rebuilt R4 FAILS CAP3 "2^31 + 1.5: wrong message" (expected (got 2147483649.5), got
+(got 2147483649)), and the frozen 32cffa7 (StatsMath.js 1642f467) fails exactly CAP3-5. Read at ea83404:
+`test/capacity.test.mjs` (sha256/8 11db2544) :24-26 header, :130-137 CAP3, the 2147483649.5 row at :134-136;
+`StatsMath.js` (4c7f828a) :151 is the cap throw with `(got ${capacity})`. Rule: a refused row whose input differs from
+its normalised form (a non-integer here) is what pins a message clause that echoes the raw input; in general every
+message clause the spec names needs a row where the plausible wrong values differ. Law 1 (every new gate must fail on
+the build it is meant to reject); see #60 (the cap) and #33 (must-fail controls). Tier: DETERMINISTIC. Evidence:
+39c3418 (the fix commit); `.handoff/archive/1.0.5/cap/REVIEW-cap-r1.md` :5-12, :34-36 and `REVIEW-cap-r2.md`
+:8-9; raw TAP `.handoff/archive/1.0.5/cap/evidence/review-r1/R4.tap` (all local, untracked).
+
+**#62 A bclen.sh `--print-bytecode` number is a final offset or a jump target, not the bytecode length; label which
+one a number is (cap unit review r1, 2026-12-10).** r1 compared head StatsMath.js fe8388df with frozen 32cffa7 /
+1642f467 (node v26.8.2) by the value `evidence/review-r1/bclen.sh` keeps per function, the text after the LAST `@ `
+on the function's last bytecode line (greedy `sub(/.*@ +/,"",o)`): compute 284, quantile 249, _calcQuantile 208,
+_quickSelect 145, _partition 137, destroy 6, constructor 83 -> 119, all but the constructor equal (REVIEW-cap-r1.md
+:2-3, :31-32 call them "final offsets"; `bc-head.txt`, `bc-frozen.txt` both print `_partition 137)`). The package's
+other numbers are lengths: `--print-bytecode` "Bytecode length:" (`.handoff/archive/1.0.4/research/item7/
+batch-r1-inline.sh` :10; `logs/r1-inline.log` :1 v26.8.2, :111-116 candidate WLF_HEAP: compute 285, quantile 250,
+_calcQuantile 209, _quickSelect 146, _partition 217) and `--trace-turbo-inlining` "bytecode size 217" (#22, ROADMAP
+:95 at ea83404); a24cca4 body "_quickSelect 63 -> 146". CONFIRMED on one saved listing (`.handoff/archive/1.0.4/
+evidence/g1-b1/head/`, node v26.8.2, a build before a24cca4): `_quickSelect` "Bytecode length: 63", last line `@ 62 :
+b7 Return`; `_partition` "Bytecode length: 217", last line `@ 213 : 95 4c 00 37 JumpLoop [76], [0], FBV[55] (... @
+137)` -- `_partition` ends in its `for (;;)` (StatsMath.js :336-341 at ea83404), and bclen.sh's awk replayed on that
+listing prints `_quickSelect 62` and `_partition 137)`: the ")" marks a jump TARGET, not an instruction offset.
+INFERRED (no listing saved for the r1 builds): their 145 / 284 / 249 / 208 are final offsets of a one-byte Return,
+one below the WLF_HEAP lengths, and their 137 is the same JumpLoop target; `_partition`'s final offset and length
+were not measured in r1. Rule: a bytecode number carries its kind (length, final offset or jump target), the flag and
+script that printed it and its build; a script that scrapes `--print-bytecode` reads the "Bytecode length:" header;
+compare only like with like (law 6, bytes in a hot body; law 13, numbers labelled by the build they measured). Tier:
+DETERMINISTIC (bytecode counts, node v26.8.2; r1 host QUIET, load1 1.14, REVIEW-cap-r1.md :41). Evidence: a24cca4;
+#22, #24, #57; `.handoff/archive/1.0.5/cap/evidence/review-r1/`, `.handoff/archive/1.0.4/research/item7/` and
+`.handoff/archive/1.0.4/evidence/g1-b1/head/` (local, untracked).
+
 ---
 
 ## E. Process lessons

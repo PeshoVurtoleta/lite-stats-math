@@ -1,6 +1,6 @@
 {
   "name": "@zakkster/lite-stats-math",
-  "version": "1.0.5",
+  "version": "1.0.6",
   "description": "Single-pass avg/min/max/quantile aggregation over a RingBuffer. NaN-filtering, zero per-frame allocation (default quantile key).",
   "type": "module",
   "main": "./StatsMath.js",

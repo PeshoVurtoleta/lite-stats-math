@@ -1,5 +1,5 @@
 // test/ring-count.test.mjs -- ring copyTo count validation (rulings R10 / R11, decisions a-e;
-// assertions RC1-RC13 of .handoff/s3/plan/SPEC-1.0.3-code.md).
+// assertions RC1-RC13 of .handoff/archive/1.0.3/s3/plan/SPEC-1.0.3-code.md).
 //
 // Covers: compute() and quantile() throw RangeError (TypeError for BigInt / destroyed instance) when
 // ringBuffer.copyTo returns a count that is not an integer in [0, scratchpad.length], after the copy,

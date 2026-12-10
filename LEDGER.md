@@ -270,10 +270,9 @@ strict Object.is against a sequential oracle; MM2 fails it), added in the same c
 vs 1.0.1) and #59 (REPORTED on the 1.0.4 fallback path) record the earlier zero-sign differences; #25 is the
 control-split pattern (named, not proven). Evidence: 826ccf8; `.handoff/archive/1.0.6/PROPOSAL-acc.md`,
 `.handoff/archive/1.0.6/research/acc/` (INTAKE.md, PROGRESS.md, logs/r4-compute.log, logs/r4-loop.log,
-cand/MANIFEST.txt) (local, untracked);
-`.handoff/archive/1.0.6/acc-burst/evidence/r2-a.log`, `r2-b.log`, `r2-c.log` (local, untracked; zero-sign test runs:
-HEAD 4c7f828a
-pass, 1.0.4 1642f467 pass, MM2 13087508 fails 2 / 2 with 112 of 5460 windows per field); HISTORY acc.
+cand/MANIFEST.txt) (local, untracked); `.handoff/archive/1.0.6/acc-burst/evidence/r2-a.log`, `r2-b.log`, `r2-c.log`
+(local, untracked; zero-sign test runs: HEAD 4c7f828a pass, 1.0.4 1642f467 pass, MM2 13087508 fails 2 / 2 with 112 of
+5460 windows per field); HISTORY acc.
 
 ---
 
@@ -357,7 +356,7 @@ the 1.0.2 release held until the quiet-host bench filled the README speed cells 
 `prepublishOnly`). Rule: law 3, law 13. Evidence: 70d829a; c21269e; 721d574; CHANGELOG [1.0.2]; ROADMAP section 2,
 section 1 "Status" R1 / R2 / R3.
 
-**#60 Q-MW1 (a): the constructor caps capacity at 2^31 (fixed, uncommitted at 2026-12-10; ships in 1.0.5).** Closes #49.
+**#60 Q-MW1 (a): the constructor caps capacity at 2^31 (fixed 2026-12-10; shipped in 1.0.5, 39c3418).** Closes #49.
 `_partition`'s `mid = (left + right) >>> 1` wraps once left + right >= 2^32, which needs a window of at least 2^31 + 2
 samples and a rank k >= 2^32 - count + 1; on 1.0.4, 7 of 9 such selects (entered at the internal range [2^31, 2^31 + d],
 d = 1..9) returned a wrong value without throwing. CONFIRMED in a research probe on a virtual Proxy window (one run,
@@ -373,7 +372,7 @@ tests, a stubbed `Float32Array` so nothing large is allocated); the 1.0.4 build 
 chat, question dialog. Tier: DETERMINISTIC (the gate); the probe is DETERMINISTIC research, one run. Counts read at
 StatsMath.js 4c7f828a / test/capacity.test.mjs 11db2544; the 1.0.4 build is 32cffa7 = ccaecbd bytes (1642f467).
 Evidence: `.handoff/archive/1.0.5/PROPOSAL-mid-wrap.md` (local, untracked); `.handoff/archive/1.0.5/cap/` (local,
-untracked); CHANGELOG [Unreleased]; no commit sha yet.
+untracked); CHANGELOG [1.0.5]; 39c3418 (released as 1.0.5, ea83404).
 
 ---
 
@@ -724,8 +723,8 @@ the ROADMAP gives it; a ruled question is never re-asked without a new mechanism
 **#49 Item 7 qa F1: `_partition`'s `mid = (left + right) >>> 1` wraps for a window of at least 2^31 + 2 samples (CLOSED
 by #60; D2).** qa's figure, not re-measured; already in 1.0.3; found by the qa probe (11 tests, 10 pass, 1 red by
 design); not the F1 of Q1 (#51). D2 (2026-12-08, plan addendum A16): "Defer past 1.0.4 (Recommended)"; closed for 1.0.4,
-open as a later item. CLOSED by #60: Q-MW1 (a), 2026-12-10, caps the constructor capacity at 2^31 (uncommitted, ships in
-1.0.5). Evidence: ROADMAP section 1 (D2, "Next"); HISTORY item7-u1-finish.
+open as a later item. CLOSED by #60: Q-MW1 (a), 2026-12-10, caps the constructor capacity at 2^31 (shipped in
+1.0.5, 39c3418). Evidence: ROADMAP section 1 (D2, "Next"); HISTORY item7-u1-finish.
 
 **#50 D1's deferred quiet re-bench (OPEN).** The README / llms.txt speed cells are the 1.0.2 build's numbers
 (REPORTED, one quiet run 2026-12-06, node v26.8.2); not re-measured on the 1.0.3 or the guarded build (#12).
@@ -735,10 +734,10 @@ deferred; cells stay labelled 1.0.2 (law 13); no timed run. Why: 1.0.4's release
 as ratios against 1.0.3 and does not re-measure the README speed cells. Evidence: ROADMAP section 3 D1, section 1 item
 8.
 
-**#51 Q1's F1 / F2 doc sentences (doc sentences written 2026-12-10, unreleased).** A count >= 2^32 throws RangeError in
+**#51 Q1's F1 / F2 doc sentences (written 2026-12-10, shipped in 1.0.5).** A count >= 2^32 throws RangeError in
 every case (F1); an object count that cannot be converted to a number or a string throws the conversion's own error
-(F2). Both fail closed. The sentences are written in CHANGELOG [Unreleased], README, llms.txt and StatsMath.d.ts, tier
-"probed in the 1.0.3 qa, not gated" (node v26.8.2, 2026-12-06); they ship in the next release. Evidence: ROADMAP
+(F2). Both fail closed. The sentences are written in CHANGELOG [1.0.5], README, llms.txt and StatsMath.d.ts, tier
+"probed in the 1.0.3 qa, not gated" (node v26.8.2, 2026-12-06); they shipped in 1.0.5 (32cffa7). Evidence: ROADMAP
 section 3 Q1.
 
 **#52 Item 7 research: causes unknown (OPEN, all five).** Why 1.0.3 speeds up on sorted@4096 across repeated blocks
@@ -757,10 +756,10 @@ R1's reported rows (passes 2 and 4: 1.085 and 1.070) and not re-run; the release
 
 **#54 Hump, valley and sawtooth windows keep 1.0.3's cost (known limit; item 10 declined).** About 1.5 * log2(n) * n
 at the middle quantiles (#29); the item 7 guard does not change it; no boost form at or under 201 bytecodes was clean
-on both lanes (#9). Q10-7 (a). README (Quantile selection) and CHANGELOG [Unreleased] now say so (2026-12-10,
-unreleased): element reads, not time; REPORTED read counts of R8 (hump 28.164, valley 24.295, half-sine 25.978, saw2
-27.256, tri2 15.520, uniform 3.723 per window element; n = 65536, one select at p50, one run, not gated in `npm test`);
-a pivot fix was measured and not adopted. Evidence: 24614ae; ROADMAP section 1 item 10;
+on both lanes (#9). Q10-7 (a). README (Quantile selection) and CHANGELOG [1.0.5] say so (written 2026-12-10, shipped
+in 1.0.5, 32cffa7): element reads, not time; REPORTED read counts of R8 (hump 28.164, valley 24.295, half-sine 25.978,
+saw2 27.256, tri2 15.520, uniform 3.723 per window element; n = 65536, one select at p50, one run, not gated in
+`npm test`); a pivot fix was measured and not adopted. Evidence: 24614ae; 32cffa7; ROADMAP section 1 item 10;
 `.handoff/archive/item10/NEXT-before-docs-a.md` "Maintainer decisions" WAITING (3) (local, untracked).
 
 **#55 The compute() cost mechanism is not established (OPEN).** R9a: cause NOT FOUND; R9c / R9b: a threshold on node

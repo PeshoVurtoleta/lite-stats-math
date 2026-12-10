@@ -1,7 +1,7 @@
 # lite-stats-math -- ROADMAP
 
 Created 2026-12-04 (from the LiteUtils main session, on the maintainer's request) to hold the quickselect item
-below. Not shipped (package.json `files` is an explicit list without it). Current release: 1.0.4 (ccaecbd, published 2026-12-08 on the maintainer's word; it ships the item 7 guard). Previous release: 1.0.3 (bc73d75, published 2026-12-06; fix commit 86b5d39); rulings R10-R15, D1 and Q1 in section 3. Item 7 (worst-case guard): RULED 2026-12-07, implemented 2026-12-07 (planned in .handoff/PLAN-1.0.4-item7.md; code + tests a24cca4, docs c4be592; the bench control, the bench self-check change and bench/release-check.mjs are the 1.0.4 cycle's bench unit); Q7-12 RULED 2026-12-08 (third waiver: the release check reports saw2 and tri2 at n = 1024 and no longer gates them); R1 (the ONE release-gating run of bench/release-check.mjs) ran once on 2026-12-08, "VERDICT: PASS (exit 0)": 65 of the 84 gated rows judged and none of them flagged, 19 demoted as noisy and not judged ("R1 result" below); README / CHANGELOG state the result (9bd2b54; the A11 (4) doc step); released as 1.0.4 (ccaecbd, published 2026-12-08 on the maintainer's word); item 7 is CLOSED for 1.0.4 (section 1, "Item 7 research (2026-12-06 / 07)"). Item 10 (pivot boost; section 1, unit plan item 10): research rung R8 RAN 2026-12-08 (no boost form is ready for a planner); Q10-1 .. Q10-3 RULED 2026-12-08, all (a): held for one cause rung, R9 (research only); R9a (the cost half of R9) RAN 2026-12-08 (no form clean on both lanes; cause of the compute() cost NOT FOUND); Q10-5 RULED 2026-12-09, (b): one more rung, R9c, the size threshold (research only); R9c RAN 2026-12-09 (threshold on compute(): added `_quickSelect` size is free up to 201 bytecodes and costs at 213; on quantile(0.5) no column clean); Q10-6 RULED 2026-12-09, (a): R9b as rewritten (the size gate first, then the q50 instrument, then ONE strict run; research only); R9b RAN 2026-12-09 (no form at or under 201 bytecodes clean on both lanes: all five timed forms CLEAN on compute(), KILL on quantile(0.5)); Q10-7 RULED 2026-12-09, (a): item 10 DECLINED (closed; no planner pass, no source edit). F1 of the item 7 qa (D2 in section 1) RULED Q-MW1 (a) 2026-12-10 and fixed (the cap unit is APPROVED, uncommitted; it ships with its docs as 1.0.5, maintainer ruling 2026-12-10 "Wait for the cap (Recommended)"). Open, none scheduled: D1's deferred re-bench, retargeted 2026-12-10 to the current shipped build (section 3; section 1, item 8). Q1's F1 / F2 doc sentences are written in CHANGELOG [Unreleased] (2026-12-10, not yet released; section 3), and README / CHANGELOG [Unreleased] now state that hump / valley / sawtooth windows keep 1.0.3's read cost (2026-12-10, unreleased). No unit-plan item of section 1 is in progress.
+below. Not shipped (package.json `files` is an explicit list without it). Current release: 1.0.6 (826fe2e, published 2026-12-10 on the maintainer's word, registry unconfirmed at archive time: latest read 1.0.5; adds test/zero-sign.test.mjs, no source change). Earlier: 1.0.5 (ea83404, 2026-12-10; capacity refusal above 2^31, see CHANGELOG), 1.0.4 (ccaecbd, published 2026-12-08; it ships the item 7 guard), 1.0.3 (bc73d75, published 2026-12-06; fix commit 86b5d39); rulings R10-R15, D1 and Q1 in section 3. Item 7 (worst-case guard): RULED 2026-12-07, implemented 2026-12-07 (planned in .handoff/archive/1.0.4/PLAN-1.0.4-item7.md; code + tests a24cca4, docs c4be592; the bench control, the bench self-check change and bench/release-check.mjs are the 1.0.4 cycle's bench unit); Q7-12 RULED 2026-12-08 (third waiver: the release check reports saw2 and tri2 at n = 1024 and no longer gates them); R1 (the ONE release-gating run of bench/release-check.mjs) ran once on 2026-12-08, "VERDICT: PASS (exit 0)": 65 of the 84 gated rows judged and none of them flagged, 19 demoted as noisy and not judged ("R1 result" below); README / CHANGELOG state the result (9bd2b54; the A11 (4) doc step); released as 1.0.4 (ccaecbd, published 2026-12-08 on the maintainer's word); item 7 is CLOSED for 1.0.4 (section 1, "Item 7 research (2026-12-06 / 07)"). Item 10 (pivot boost; section 1, unit plan item 10): research rung R8 RAN 2026-12-08 (no boost form is ready for a planner); Q10-1 .. Q10-3 RULED 2026-12-08, all (a): held for one cause rung, R9 (research only); R9a (the cost half of R9) RAN 2026-12-08 (no form clean on both lanes; cause of the compute() cost NOT FOUND); Q10-5 RULED 2026-12-09, (b): one more rung, R9c, the size threshold (research only); R9c RAN 2026-12-09 (threshold on compute(): added `_quickSelect` size is free up to 201 bytecodes and costs at 213; on quantile(0.5) no column clean); Q10-6 RULED 2026-12-09, (a): R9b as rewritten (the size gate first, then the q50 instrument, then ONE strict run; research only); R9b RAN 2026-12-09 (no form at or under 201 bytecodes clean on both lanes: all five timed forms CLEAN on compute(), KILL on quantile(0.5)); Q10-7 RULED 2026-12-09, (a): item 10 DECLINED (closed; no planner pass, no source edit). F1 of the item 7 qa (D2 in section 1) RULED Q-MW1 (a) 2026-12-10 and fixed (the cap unit, 39c3418, shipped with its docs in 1.0.5, maintainer ruling 2026-12-10 "Wait for the cap (Recommended)"). Open, none scheduled: D1's deferred re-bench, retargeted 2026-12-10 to the current shipped build (section 3; section 1, item 8). Q1's F1 / F2 doc sentences shipped in CHANGELOG [1.0.5] (32cffa7; section 3), and README / CHANGELOG [1.0.5] state that hump / valley / sawtooth windows keep 1.0.3's read cost (32cffa7). No unit-plan item of section 1 is in progress.
 
 ## 1. Quickselect: fix the O(n^2) duplicate case (next patch, 1.0.2)
 
@@ -36,7 +36,7 @@ Provenance: Apple M4 Pro, node v26.8.2, load1 1.56-1.61 (baseline 1.34), quiet-l
 (order reversed on odd rounds), median ns per op + IQR; one op = copy the window into a Float32Array scratchpad,
 select the p01 index, then the p99 index (what compute() does). Oracle first: every candidate matched the
 sorted-copy answer on all 6 datasets at both sizes, else the run was void. A/A twin: NEW2 is a byte-identical
-copy of NEW and reads within IQR of NEW in every row. Scripts + raw logs: .handoff/research/quickselect/
+copy of NEW and reads within IQR of NEW in every row. Scripts + raw logs: .handoff/archive/1.0.2/research/quickselect/
 (bench2.mjs, RESULTS-4way.txt; bench.mjs / RESULTS-3way.txt = the first run without HOARE).
 - OLD = 1.0.1 (Lomuto `<=` + median-of-three).
 - NEW = the maintainer's proposal (median-of-three + 3-way Dutch National Flag partition, returns the pivot when
@@ -75,7 +75,7 @@ so both scans stop inside the range without bounds checks, and the returned j sa
 sides strictly shrink; constant windows split in the middle, O(n)).
 Same provenance as round 2 (M4 Pro, node v26.8.2, quiet-lock QUIET load1 1.87-1.95, K = 9 interleaved, median).
 Oracle: 6 datasets x k in {p01, p99, 0, n-1, n/2}, plus n = 2..40 x 50 random 4-level arrays x EVERY k: all 5
-candidates exact. Scripts + logs: .handoff/research/quickselect/bench3.mjs, RESULTS-round3.txt.
+candidates exact. Scripts + logs: .handoff/archive/1.0.2/research/quickselect/bench3.mjs, RESULTS-round3.txt.
 METHOD = proposal 2 as written (class, this._partition call); METHOD2 = identical copy (A/A); INLINE = the same
 logic hand-inlined; HOARE1 = round 2's HOARE.
 
@@ -102,7 +102,7 @@ n = 4096, ns per op:
 
 ### Round 4 (2026-12-04, PRELIMINARY host): ninther, Bentley-McIlroy, median of medians, Floyd-Rivest
 Maintainer question 2026-12-04: can Tukey's ninther, Bentley-McIlroy, median of medians or Kiwiel's Floyd-Rivest
-refinements improve stats-math? Script: .handoff/research/quickselect/bench5.mjs (columns OLD, P2,
+refinements improve stats-math? Script: .handoff/archive/1.0.2/research/quickselect/bench5.mjs (columns OLD, P2,
 P2B A/A, NINTHER, BM, FR, FRT, SHARED, SHAREDFR, INTRO, MOM, SLOW must-fail control; datasets of rounds 2-3 + m3killer
 = McIlroy's antiqsort adversary against P2; oracle first; n = 1024 / 4096 / 65536). Expectations (NOMINAL, from
 expected-comparison counts, not measured): compute() selects p01 / p99, not the median. For an extreme quantile even a
@@ -123,7 +123,7 @@ no other timed run), Apple M4 Pro, node v26.8.2, K = 9 interleaved rounds, media
 Self-checks: oracle OK at every n (7 datasets x 6 k pairs x every column, small n 2..40 x every k1 <= k2); SLOW
 must-fail control 1.94x-3.48x at every n and dataset (all pass the 1.5x rule); A/A P2B / P2 within 0.96-1.04 at
 n = 1024 / 4096, but 0.75-1.33 on uniform / levels16 at n = 65536 (those two n = 65536 rows are NOISY).
-Raw log: .handoff/research/quickselect/RESULTS-round4.txt.
+Raw log: .handoff/archive/1.0.2/research/quickselect/RESULTS-round4.txt.
 
 n = 4096, P2 / column (> 1 = faster than proposal 2; P2 itself in ns per op):
 | dataset   | P2 ns     | NINTHER | BM    | MOM   | INTRO | FR    | FRT   | SHARED | SHAREDFR |
@@ -174,9 +174,9 @@ vs 2.65 reads per element); the timings on a true uniform are UNVERIFIED. Every 
 (Math.imul LCG or xorshift) and records its seed.
 
 ### Round 5 (2026-12-04, neon / Antigravity; independent Opus review: NOT SUPPORTED as recommended)
-Drop: .handoff/research/neon/ (INTAKE.md pre-registration sha 7ed8f64b logged 05:27Z before the first run 06:25Z;
+Drop: .handoff/archive/1.0.2/research/neon/ (INTAKE.md pre-registration sha 7ed8f64b logged 05:27Z before the first run 06:25Z;
 INTAKE-ADDENDUM-1.md; REPORT.md; scripts, drivers, logs/<batch>/manifest.txt). Review (saved verbatim):
-.handoff/research/neon-review/REVIEW-OPUS-R5.md + probes/. Provenance: Apple M4 Pro, node v26.8.2 only, quiet-lock;
+.handoff/archive/1.0.2/research/neon-review/REVIEW-OPUS-R5.md + probes/. Provenance: Apple M4 Pro, node v26.8.2 only, quiet-lock;
 batches QUIET at START only (pair batch load1 1.66, split batch 2.24, baseline 1.34); several later logs ran at
 load1 2.35-2.79 (NOISY); K = 11 interleaved rounds, median ns per op; A/A twin 0.965-1.053; SLOW control 1.95-2.21.
 All numbers below are REPORTED tier. Every script sha in every manifest matches the file (reviewer CONFIRMED).
@@ -258,7 +258,7 @@ Claims that do NOT hold:
    median-of-three (m3killer: ~1019-1026 reads / comparisons per element, 1.15-1.2 ms per op at n = 4096). Round 4's
    INTRO cost 10-37%; round 5's guards on P2 cost up to 34% (P2_WORK / P2_STALL sorted 0.66x / 0.65x at 4096). The
    guard design that holds (round 5): 8n work budget -> cold, void, 3-way-DNF median-of-medians; cheap on the FR
-   path only. Not part of the 1.0.2 fix: 1.0.2 ships P2 unguarded unless the maintainer rules otherwise. RULED 2026-12-07 (Q7-1 .. Q7-11), implemented 2026-12-07 (planned in .handoff/PLAN-1.0.4-item7.md; code + tests a24cca4, docs c4be592; the bench control, the bench self-check change and bench/release-check.mjs are the 1.0.4 cycle's bench unit); Q7-12 RULED 2026-12-08 (third waiver: the release check reports saw2 and tri2 at n = 1024 and no longer gates them); R1 (the ONE release-gating run of bench/release-check.mjs) ran once on 2026-12-08, "VERDICT: PASS (exit 0)": 65 of the 84 gated rows judged and none of them flagged, 19 demoted as noisy and not judged ("R1 result" below); README / CHANGELOG state the result (9bd2b54; the A11 (4) doc step); released as 1.0.4 (ccaecbd, published 2026-12-08 on the maintainer's word); item 7 is CLOSED for 1.0.4. The ruled design is the
+   path only. Not part of the 1.0.2 fix: 1.0.2 ships P2 unguarded unless the maintainer rules otherwise. RULED 2026-12-07 (Q7-1 .. Q7-11), implemented 2026-12-07 (planned in .handoff/archive/1.0.4/PLAN-1.0.4-item7.md; code + tests a24cca4, docs c4be592; the bench control, the bench self-check change and bench/release-check.mjs are the 1.0.4 cycle's bench unit); Q7-12 RULED 2026-12-08 (third waiver: the release check reports saw2 and tri2 at n = 1024 and no longer gates them); R1 (the ONE release-gating run of bench/release-check.mjs) ran once on 2026-12-08, "VERDICT: PASS (exit 0)": 65 of the 84 gated rows judged and none of them flagged, 19 demoted as noisy and not judged ("R1 result" below); README / CHANGELOG state the result (9bd2b54; the A11 (4) doc step); released as 1.0.4 (ccaecbd, published 2026-12-08 on the maintainer's word); item 7 is CLOSED for 1.0.4. The ruled design is the
    budget-only guard in "Item 7 research (2026-12-06 / 07)" below; the 8n budget of round 5 is not the design adopted
    (without a pivot fix it fires on hump windows, see there).
 8. Speed numbers enter README / CHANGELOG only from a quiet-lock `run --strict` A/B of THIS cycle (interleaved,
@@ -399,7 +399,7 @@ Claims that do NOT hold:
    (gitignored). This docs unit is the "one docs unit" the ruling names.
 
 ### Item 7 research (2026-12-06 / 07)
-Status: RULED 2026-12-07 (Q7-1 .. Q7-11). Research only; no tracked file was edited (that describes the research burst). Implementation: implemented 2026-12-07 (planned in .handoff/PLAN-1.0.4-item7.md; code + tests a24cca4, docs c4be592; the bench control, the bench self-check change and bench/release-check.mjs are the 1.0.4 cycle's bench unit); Q7-12 RULED 2026-12-08 (third waiver: the release check reports saw2 and tri2 at n = 1024 and no longer gates them); R1 (the ONE release-gating run of bench/release-check.mjs) ran once on 2026-12-08, "VERDICT: PASS (exit 0)": 65 of the 84 gated rows judged and none of them flagged, 19 demoted as noisy and not judged ("R1 result" below); README / CHANGELOG state the result (9bd2b54; the A11 (4) doc step); released as 1.0.4 (ccaecbd, published 2026-12-08 on the maintainer's word); item 7 is CLOSED for 1.0.4. Build under test in the research:
+Status: RULED 2026-12-07 (Q7-1 .. Q7-11). Research only; no tracked file was edited (that describes the research burst). Implementation: implemented 2026-12-07 (planned in .handoff/archive/1.0.4/PLAN-1.0.4-item7.md; code + tests a24cca4, docs c4be592; the bench control, the bench self-check change and bench/release-check.mjs are the 1.0.4 cycle's bench unit); Q7-12 RULED 2026-12-08 (third waiver: the release check reports saw2 and tri2 at n = 1024 and no longer gates them); R1 (the ONE release-gating run of bench/release-check.mjs) ran once on 2026-12-08, "VERDICT: PASS (exit 0)": 65 of the 84 gated rows judged and none of them flagged, 19 demoted as noisy and not judged ("R1 result" below); README / CHANGELOG state the result (9bd2b54; the A11 (4) doc step); released as 1.0.4 (ccaecbd, published 2026-12-08 on the maintainer's word); item 7 is CLOSED for 1.0.4. Build under test in the research:
 StatsMath.js at bc73d75 (v1.0.3), sha256 4a142c62. Provenance: Apple M4 Pro, 12 cores, node v26.8.2; integer PRNG
 xorshift32, seed 0x9E3779B9; R0-R4 2026-12-06T22:01Z-22:40Z under the quiet lock, host QUIET in every log header (load1
 1.03-2.22, baseline 1.34); R5 / R6 2026-12-06 23:06Z-23:41Z; R7 2026-12-07T01:02Z-01:03Z; R9 2026-12-07T02:17Z-02:18Z.

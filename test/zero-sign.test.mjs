@@ -8,7 +8,7 @@
 //
 // Why: the maintainer declined the two-accumulator min / max split (Q-ACC4 (a)). That research
 // candidate flips the zero sign on some windows while all 186 earlier tests still pass.
-// Must-fail control: .handoff/research/acc/cand/MM2.mjs (sha256 13087508...) -- this file must FAIL on it.
+// Must-fail control: .handoff/archive/1.0.6/research/acc/cand/MM2.mjs (sha256 13087508...) -- this file must FAIL on it.
 // Frozen 1.0.4 (sha 1642f467) and current StatsMath.js (4c7f828a) must PASS.
 //
 // Build under test: LITE_STATS_MATH_IMPL (a path, resolved against cwd) when set, else ../StatsMath.js.

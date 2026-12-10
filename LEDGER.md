@@ -268,9 +268,11 @@ can be adopted whatever R4 shows), Q-ACC4 (a) "LEDGER + test FILLERS (Recommende
 2026-12-10T04:12:01Z. The zero sign is now pinned by test/zero-sign.test.mjs (exhaustive n <= 6 {+0, -0, 1, -1} grid,
 strict Object.is against a sequential oracle; MM2 fails it), added in the same commit stack. Related: #10 R4 (accepted
 vs 1.0.1) and #59 (REPORTED on the 1.0.4 fallback path) record the earlier zero-sign differences; #25 is the
-control-split pattern (named, not proven). Evidence: 826ccf8; `.handoff/PROPOSAL-acc.md`, `.handoff/research/acc/`
-(INTAKE.md, PROGRESS.md, logs/r4-compute.log, logs/r4-loop.log, cand/MANIFEST.txt) (local, untracked);
-`.handoff/acc-burst/evidence/r2-a.log`, `r2-b.log`, `r2-c.log` (local, untracked; zero-sign test runs: HEAD 4c7f828a
+control-split pattern (named, not proven). Evidence: 826ccf8; `.handoff/archive/1.0.6/PROPOSAL-acc.md`,
+`.handoff/archive/1.0.6/research/acc/` (INTAKE.md, PROGRESS.md, logs/r4-compute.log, logs/r4-loop.log,
+cand/MANIFEST.txt) (local, untracked);
+`.handoff/archive/1.0.6/acc-burst/evidence/r2-a.log`, `r2-b.log`, `r2-c.log` (local, untracked; zero-sign test runs:
+HEAD 4c7f828a
 pass, 1.0.4 1642f467 pass, MM2 13087508 fails 2 / 2 with 112 of 5460 windows per field); HISTORY acc.
 
 ---
@@ -758,8 +760,8 @@ at the middle quantiles (#29); the item 7 guard does not change it; no boost for
 on both lanes (#9). Q10-7 (a). README (Quantile selection) and CHANGELOG [Unreleased] now say so (2026-12-10,
 unreleased): element reads, not time; REPORTED read counts of R8 (hump 28.164, valley 24.295, half-sine 25.978, saw2
 27.256, tri2 15.520, uniform 3.723 per window element; n = 65536, one select at p50, one run, not gated in `npm test`);
-a pivot fix was measured and not adopted. Evidence: 24614ae; ROADMAP section 1 item 10; `.handoff/NEXT.md decision 3
-(local, untracked)`.
+a pivot fix was measured and not adopted. Evidence: 24614ae; ROADMAP section 1 item 10;
+`.handoff/archive/item10/NEXT-before-docs-a.md` "Maintainer decisions" WAITING (3) (local, untracked).
 
 **#55 The compute() cost mechanism is not established (OPEN).** R9a: cause NOT FOUND; R9c / R9b: a threshold on node
 v26.8.2 only (#24); no trace, no mechanism; why 1.0.4's own instances split is named (#25), not proven. Evidence:
@@ -774,7 +776,7 @@ this package has no workflow. Every timing claim is a one-host measurement. Evid
 timing here ran on node v26.8.2 only; round 5's allocation-diff and zero-GC mechanism were not run on node 22 / 24
 (#21); the bytecode threshold is "a property of this V8 version" (#24). No pointer-compressed engine (Chrome /
 Electron, 31-bit Smis) was run; package.json engines is >=18.0.0. Evidence: ROADMAP section 1 "Round 5" (NOT proven),
-item 10 (R9c limits); `.handoff/NEXT.md FILLERS "Unverified" (local, untracked)`.
+item 10 (R9c limits); `.handoff/archive/item10/NEXT-before-docs-a.md` FILLERS "Unverified" (local, untracked).
 
 **#58 Rounds 4 and 5 uniform / levels16 / frametime timings at n = 65536 are UNVERIFIED, and q50 at n = 65536 on those
 three sets is unusable.** They ran on periodic input (#34). In the release check the q50 lane at n = 65536 on uniform,

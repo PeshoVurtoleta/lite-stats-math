@@ -2,7 +2,7 @@
 
 Versions up to 1.0.1 predate this changelog.
 
-## [Unreleased]
+## [1.0.5] - 2026-12-10
 
 ### Changed
 

@@ -318,6 +318,23 @@ the 1.0.2 release held until the quiet-host bench filled the README speed cells 
 `prepublishOnly`). Rule: law 3, law 13. Evidence: 70d829a; c21269e; 721d574; CHANGELOG [1.0.2]; ROADMAP section 2,
 section 1 "Status" R1 / R2 / R3.
 
+**#60 Q-MW1 (a): the constructor caps capacity at 2^31 (fixed, uncommitted at 2026-12-10; ships in 1.0.5).** Closes #49.
+`_partition`'s `mid = (left + right) >>> 1` wraps once left + right >= 2^32, which needs a window of at least 2^31 + 2
+samples and a rank k >= 2^32 - count + 1; on 1.0.4, 7 of 9 such selects (entered at the internal range [2^31, 2^31 + d],
+d = 1..9) returned a wrong value without throwing. CONFIRMED in a research probe on a virtual Proxy window (one run,
+node v26.8.2, 2026-12-09; no real 8 GiB array was built; `.handoff/research/mid-wrap/logs/probe-20261209T221636Z.log`
+(local, untracked), not shipped). Fix on the cold path: the constructor throws `RangeError` (`LiteStatsMath: capacity
+must floor to an integer in [1, 2147483648] (got <input>)`, the raw input) when `Math.floor(capacity) > 2^31`, before
+the scratchpad is allocated; a Symbol capacity or an object whose string conversion throws still throws its conversion
+error (TypeError for a Symbol or Object.create(null)). A public contract change: 1.0.4 accepted those capacities. Gate:
+`test/capacity.test.mjs` (7 tests, a stubbed `Float32Array` so nothing large is allocated); the 1.0.4 build fails
+CAP3-CAP5 (run-fix log: `npm test` 186 tests, 186 pass, 0 fail; torture GATE ok). Rule: law 12; law 6 (fixed on the cold
+path, hot bytes identical); law 1 (the gate fails on the old build). Ruling: Q-MW1 (a) "Cap capacity at 2^31
+(Recommended)", maintainer, 2026-12-10, in chat, question dialog. Tier: DETERMINISTIC (the gate); the probe is
+DETERMINISTIC research, one run. Counts read at StatsMath.js 4c7f828a / test/capacity.test.mjs 11db2544; the 1.0.4 build
+is 32cffa7 = ccaecbd bytes (1642f467). Evidence: `.handoff/PROPOSAL-mid-wrap.md` (local, untracked); `.handoff/cap/`
+(local, untracked); CHANGELOG [Unreleased]; no commit sha yet.
+
 ---
 
 ## C. V8 / engine / host lessons
@@ -628,10 +645,11 @@ the ROADMAP gives it; a ruled question is never re-asked without a new mechanism
 
 ## F. Open / known limits
 
-**#49 Item 7 qa F1: `_partition`'s `mid = (left + right) >>> 1` wraps for a window of at least 2^31 + 2 samples (OPEN;
-D2).** qa's figure, not re-measured; already in 1.0.3; found by the qa probe (11 tests, 10 pass, 1 red by design); not
-the F1 of Q1 (#51). D2 (2026-12-08, plan addendum A16): "Defer past 1.0.4 (Recommended)"; closed for 1.0.4, open as a
-later item. Evidence: ROADMAP section 1 (D2, "Next"); HISTORY item7-u1-finish.
+**#49 Item 7 qa F1: `_partition`'s `mid = (left + right) >>> 1` wraps for a window of at least 2^31 + 2 samples (CLOSED
+by #60; D2).** qa's figure, not re-measured; already in 1.0.3; found by the qa probe (11 tests, 10 pass, 1 red by
+design); not the F1 of Q1 (#51). D2 (2026-12-08, plan addendum A16): "Defer past 1.0.4 (Recommended)"; closed for 1.0.4,
+open as a later item. CLOSED by #60: Q-MW1 (a), 2026-12-10, caps the constructor capacity at 2^31 (uncommitted, ships in
+1.0.5). Evidence: ROADMAP section 1 (D2, "Next"); HISTORY item7-u1-finish.
 
 **#50 D1's deferred quiet re-bench (OPEN).** The README / llms.txt speed cells are the 1.0.2 build's numbers
 (REPORTED, one quiet run 2026-12-06, node v26.8.2); not re-measured on the 1.0.3 or the guarded build (#12).

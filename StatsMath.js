@@ -17,14 +17,26 @@
  *        idx = round((n - 1) * p)
  *    For n >= 100 this is stable; for tiny n quantile values collapse
  *    toward min/max as expected. Use a larger window for sharper tails.
- *  - The scratchpad is sized by the constructor argument. It MUST be
- *    >= ringBuffer.count for any buffer you pass to `compute()` or
+ *  - The scratchpad is sized by the constructor argument, floored to an
+ *    integer that must lie in [1, 2^31] (2147483648); any other capacity
+ *    (or one that is not a finite number) throws RangeError, refused
+ *    before the scratchpad is allocated; a Symbol capacity, or an object
+ *    whose conversion to a string throws (Object.create(null), a
+ *    throwing toString), throws that error instead (TypeError for the
+ *    first two), also before the allocation. It MUST be >=
+ *    ringBuffer.count for any buffer you pass to `compute()` or
  *    `quantile()`. In practice, size it to `ringBuffer.capacity`.
  *    Both throw RangeError if copyTo returns a count that is not an
  *    integer in [0, scratchpad length]; thrown after the copy: out
  *    untouched, scratchpad contents unspecified. A BigInt / Symbol
  *    count throws TypeError instead, as does any call that reads the
  *    ring after destroy().
+ *    A count >= 2^32 throws RangeError whatever the scratchpad length; an
+ *    object count throws RangeError too (new Number(3), [3]), except
+ *    Object(3n) (TypeError, like a BigInt) and an object whose conversion
+ *    to a number or to a string throws (Object.create(null), a throwing
+ *    valueOf / toString): that error is thrown instead (probed in the
+ *    1.0.3 qa, not gated).
  *
  * @example
  *   const rb    = new RingBuffer(1024);
@@ -118,7 +130,16 @@ export class StatsMath {
     /**
      * @param {number} capacity scratchpad size; must be >= the largest count
      *        any RingBuffer passed to compute() or quantile() will hold.
-     * @throws {RangeError} if capacity is not a finite positive number.
+     *        Floored to an integer, which must lie in [1, 2^31]: the cap
+     *        keeps the quickselect midpoint (left + right) >>> 1 exact for
+     *        windows up to 2^31 samples.
+     * @throws {RangeError} if capacity is not a finite positive number; a
+     *         Symbol capacity, or an object whose conversion to a string
+     *         throws (Object.create(null), a throwing toString), throws that
+     *         error instead (TypeError for the first two), also before the
+     *         allocation. RangeError too if capacity floors to more than 2^31
+     *         (2147483648). Both RangeErrors are thrown before the scratchpad
+     *         is allocated.
      */
     constructor(capacity) {
         if (!Number.isFinite(capacity) || capacity < 1) {
@@ -126,8 +147,10 @@ export class StatsMath {
                 `LiteStatsMath: capacity must be a finite positive number (got ${capacity})`
             );
         }
+        const n = Math.floor(capacity);
+        if (n > 2147483648) throw new RangeError(`LiteStatsMath: capacity must floor to an integer in [1, 2147483648] (got ${capacity})`);
         /** @type {Float32Array} reused workspace; never resized after construction. */
-        this.scratchpad = new Float32Array(Math.floor(capacity));
+        this.scratchpad = new Float32Array(n);
     }
 
     /**
@@ -143,6 +166,12 @@ export class StatsMath {
      *         [0, scratchpad length]; thrown after the copy: out untouched,
      *         scratchpad contents unspecified. A BigInt / Symbol count, or a
      *         call after destroy(), throws TypeError instead.
+     *         A count >= 2^32 throws RangeError whatever the scratchpad length; an
+     *         object count throws RangeError too (new Number(3), [3]), except
+     *         Object(3n) (TypeError, like a BigInt) and an object whose conversion
+     *         to a number or to a string throws (Object.create(null), a throwing
+     *         valueOf / toString): that error is thrown instead (probed in the
+     *         1.0.3 qa, not gated).
      */
     compute(ringBuffer, out) {
         const rawCount = ringBuffer.copyTo(this.scratchpad, 0);
@@ -198,6 +227,12 @@ export class StatsMath {
      *         scratchpad contents unspecified. A BigInt / Symbol count, or a
      *         call after destroy() that reaches the ring (a valid p), throws
      *         TypeError instead.
+     *         A count >= 2^32 throws RangeError whatever the scratchpad length; an
+     *         object count throws RangeError too (new Number(3), [3]), except
+     *         Object(3n) (TypeError, like a BigInt) and an object whose conversion
+     *         to a number or to a string throws (Object.create(null), a throwing
+     *         valueOf / toString): that error is thrown instead (probed in the
+     *         1.0.3 qa, not gated).
      */
     quantile(ringBuffer, p, out, key = 'quantile') {
         // Invalid p (NaN or not a number) fails closed: NaN to the output, before the window is read.

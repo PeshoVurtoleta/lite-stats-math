@@ -4,6 +4,14 @@ Versions up to 1.0.1 predate this changelog.
 
 ## [Unreleased]
 
+### Changed
+
+- The constructor refuses a capacity that floors to more than 2^31 (2147483648) with `RangeError: LiteStatsMath: capacity must floor to an integer in [1, 2147483648] (got <input>)` (the raw input), before the scratchpad is allocated; 1.0.4 accepted it. The accepted range is [1, 2^31] after flooring. A Symbol capacity, or an object whose conversion to a string throws (`Object.create(null)`, a throwing `toString`), still throws that error (`TypeError` for the first two), also before the allocation (probed in the cap code review, not gated). Why: `_partition`'s midpoint `(left + right) >>> 1` wraps once `left + right` >= 2^32, which needs a window of at least 2^31 + 2 samples and a rank k >= 2^32 - count + 1; on 1.0.4, 7 of 9 such selects returned a wrong value without throwing (it failed open) in a research probe that entered the select at an internal range [2^31, 2^31 + d], d = 1..9, of a virtual Proxy window (one run, node v26.8.2, 2026-12-09, `research/mid-wrap/logs/probe-20261209T221636Z.log`, not shipped; no real 8 GiB array was built). Hot paths unchanged (byte-identical).
+
+### Added
+
+- `test/capacity.test.mjs` (7 tests; `npm test` runs 186): the constructor capacity cap, with a stubbed `Float32Array` so no large allocation is made. Cases: 2^31 and 2^31 + 0.5 accepted; 2^31 + 1 and + 1.5, 2^32, 2^53 and `Number.MAX_VALUE` refused with the exact message before any allocation; the 1.0.4 refusals keep their message. DETERMINISTIC, gated in `npm test`; fails on the 1.0.4 build (cases CAP3-CAP5).
+
 ### Documented
 
 - Hump, valley, half-sine, sawtooth and triangle windows keep the 1.0.3 cost in element reads (not time): about 1.5 * log2(n) * n at the middle quantiles (about log2(n) * n on two triangles, `tri2`), the same count as 1.0.3 less its one return read per select in every cell measured (p50 and the p01 / p99 pair at n = 1024, 4096 and 65536), still bounded at O(n log n) by the work budget. REPORTED, not gated in `npm test`: one run of research rung R8, 2026-12-08, Apple M4 Pro, node v26.8.2, n = 65536, one select at p50: hump 28.164, valley 24.295, half-sine 25.978, `saw2` 27.256, `tri2` 15.520, uniform 3.723 reads per window element. A pivot fix was measured and not adopted.

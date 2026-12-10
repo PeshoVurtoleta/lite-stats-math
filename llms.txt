@@ -34,7 +34,7 @@ stats.quantile(rb, 0.5, out, 'p50');
 ## Constraints
 
 - ESM only.
-- Scratchpad capacity is fixed at construction; size it to `ringBuffer.capacity`.
+- Scratchpad capacity is fixed at construction; size it to `ringBuffer.capacity`. It is floored to an integer that must lie in [1, 2^31] (2147483648): `RangeError` if it is not a finite number >= 1, and `RangeError` (`LiteStatsMath: capacity must floor to an integer in [1, 2147483648] (got <input>)`) if it floors above 2^31 (1.0.4 accepted those). A Symbol capacity, or an object whose conversion to a string throws (`Object.create(null)`, a throwing `toString`), throws that error instead (`TypeError` for the first two; probed in the cap code review, not gated). Every refusal comes before the scratchpad is allocated.
 - `compute` and `quantile` throw RangeError, for every ring, when `copyTo` returns a count that is not an integer in [0, scratchpad length] (count > capacity, negative, NaN, undefined, null, Infinity, non-integer, numeric string, boolean). Thrown after the copy: `out` untouched, scratchpad contents unspecified. -0 counts as 0; a BigInt / Symbol count throws TypeError. The invalid-`p` check in `quantile` runs first. A count >= 2^32 throws RangeError whatever the scratchpad length; an object count throws RangeError too (`new Number(3)`, `[3]`), except `Object(3n)` (TypeError, like a BigInt) and an object whose conversion to a number or to a string throws (`Object.create(null)`, a throwing `valueOf` / `toString`): that error is thrown instead, `out` untouched (probed in the 1.0.3 qa, not gated).
 - Empty or all-NaN window -> all output fields are zeroed (exception: `quantile` with a NaN or non-number `p` writes NaN to `out[key]`).
 - +-Infinity passes through min/max unchanged. A window mixing +Infinity and -Infinity gives avg NaN (min -Infinity, max +Infinity).
@@ -49,7 +49,7 @@ stats.quantile(rb, 0.5, out, 'p50');
 - Quickselect read counts at n = 4096 (p01 then p99): constant 8.03n, sorted 4.03n, reverse 5.04n, levels16 6.22n, uniform 5.10n, frametime 5.47n; gated in `npm test` (DETERMINISTIC). Pinned median-of-three killer window, n = 4096: 48.70 reads per element, gated below 60 (`test/guard.test.mjs`); the 1.0.3 build reads 1030.3.
 - On windows mixing -0 and +0 a zero quantile may carry the other sign than 1.0.1.
 - Speed table: see README Benchmark (REPORTED, one quiet run 2026-12-06, node v26.8.2, measured on the 1.0.2 build, before the ring-count guard of 1.0.3 and before the worst-case guard; cells not re-measured since): constant pair n = 4096: OLD 3415492 ns vs the 1.0.2 build 6943 ns; m3killer pair n = 4096: the 1.0.2 build 1213344 ns vs OLD 19611 ns (the unguarded select loses; a pre-guard measurement, not the current select).
-- Tests: `npm test` (179 tests), `npm run torture`, `npm run verify`.
+- Tests: `npm test` (186 tests), `npm run torture`, `npm run verify`.
 
 ## License
 

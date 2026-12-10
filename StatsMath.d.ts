@@ -39,7 +39,14 @@ export class StatsMath {
      * @param capacity scratchpad size; must be >= the largest count any
      *        RingBuffer passed to {@link compute} or {@link quantile} will hold. Size to
      *        `ringBuffer.capacity`.
-     * @throws RangeError if capacity is not a finite positive number.
+     *        Floored to an integer, which must lie in [1, 2^31] (2147483648).
+     * @throws RangeError if capacity is not a finite positive number; a
+     *         Symbol capacity, or an object whose conversion to a string
+     *         throws (`Object.create(null)`, a throwing `toString`), throws
+     *         that error instead (TypeError for the first two), also before
+     *         the allocation. RangeError too if capacity floors to more than
+     *         2^31 (2147483648). Both RangeErrors are thrown before the
+     *         scratchpad is allocated.
      */
     constructor(capacity: number);
 

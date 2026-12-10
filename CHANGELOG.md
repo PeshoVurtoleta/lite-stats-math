@@ -2,6 +2,12 @@
 
 Versions up to 1.0.1 predate this changelog.
 
+## [Unreleased]
+
+### Added
+
+- `test/zero-sign.test.mjs` (2 tests; `npm test` runs 188): pins the first-seen zero sign of compute()'s min / max over 5460 exhaustive windows with Object.is. DETERMINISTIC, gated in `npm test`; fails on a two-accumulator min / max split.
+
 ## [1.0.5] - 2026-12-10
 
 ### Changed

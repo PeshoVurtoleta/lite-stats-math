@@ -23,7 +23,7 @@
     "CHANGELOG.md"
   ],
   "scripts": {
-    "test": "node --expose-gc --test test/StatsMath.test.js test/quickselect.test.mjs test/parity.test.mjs test/hygiene.test.mjs test/quantile-p.test.mjs test/ring-count.test.mjs test/qa-boundary.test.mjs test/guard.test.mjs test/capacity.test.mjs",
+    "test": "node --expose-gc --test test/StatsMath.test.js test/quickselect.test.mjs test/parity.test.mjs test/hygiene.test.mjs test/quantile-p.test.mjs test/ring-count.test.mjs test/qa-boundary.test.mjs test/guard.test.mjs test/capacity.test.mjs test/zero-sign.test.mjs",
     "torture": "node --expose-gc --min-semi-space-size=1 --max-semi-space-size=1 test/torture.mjs",
     "bench": "node bench/bench.mjs",
     "verify": "npm test && npm run torture",

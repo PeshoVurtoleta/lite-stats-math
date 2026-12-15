@@ -95,7 +95,7 @@ note of this file).
 
 Family A1 -- partition and selection schemes (#1 to #5). Family A2 -- worst-case guards (#6 to #8). Family A3 -- the
 pivot boost (#9). Family A4 -- code changes declined or documented only, and leads not taken (#10 to #13). Family A5 --
-the accumulator split of compute() (#63).
+the accumulator split of compute() (#63). Family A6 -- the wasm port of compute() (#64).
 
 **#1 Round 2: the 3-way Dutch-National-Flag partition (NEW) declined; Hoare wins.** On n = 4096 (PRELIMINARY: one
 host, quiet-lock QUIET, K = 9 interleaved rounds, median ns per op: copy the window, select p01, then p99), NEW was
@@ -273,6 +273,35 @@ control-split pattern (named, not proven). Evidence: 826ccf8; `.handoff/archive/
 cand/MANIFEST.txt) (local, untracked); `.handoff/archive/1.0.6/acc-burst/evidence/r2-a.log`, `r2-b.log`, `r2-c.log`
 (local, untracked; zero-sign test runs: HEAD 4c7f828a pass, 1.0.4 1642f467 pass, MM2 13087508 fails 2 / 2 with 112 of
 5460 windows per field); HISTORY acc.
+
+**#64 zig-wasm: a Zig / WebAssembly port of compute() measured (not adopted; no build ruling taken).** Tried: the
+compute() algorithm (NaN compaction, avg / min / max pass, guarded quickselect, coldSelect) ported to Zig 0.17.1
+(wasm32-freestanding, ReleaseFast, stripped), scratchpad inside wasm linear memory so copyTo writes it directly, a thin
+JS wrapper with no quantile() and no capacity checks. Three kernels: SCALAR (stats_scalar.wasm 50dc5e9e), SIMD (f32x4
+min / max, f64x2 sum, Zig @min / @max; 2c395be3) and SEL (SIMD with @min / @max replaced by @select; ccc8f1cc); control
+JS = StatsMath.js 4c7f828a; Apple M4 Pro, node v26.8.2. Parity (DETERMINISTIC, 7277 windows, strict Object.is on all
+five outputs): SCALAR 0 differences; SIMD and SEL each give another zero sign for min in 475 and for max in 475 of the
+5460 n <= 6 {+0, -0, 1, -1} windows, and avg 0 instead of 0.25 on [2^60, 1, -2^60, 1]; avg was bit-identical on the
+uniform, nan10 and constant windows run. Must-fail control: SCALAR with coldSelect emptied differs on 3 of 4 m3killer
+windows. Timing (REPORTED, two `--strict` runs, ended 2026-12-12T01:46Z and 01:50Z, host QUIET at start, 11 rounds of
+one fresh process per engine and cell, median of the per-round JS / engine ratios, above 1 = faster than JS; a cell
+whose JS / JS twin has a median off by more than 0.05 gets no verdict. That rule reads the median, not the spread law 7
+asks for: single-round JS / JS ratios ran 0.75-1.27 in run 1 and 0.84-1.13 in run 2). Run 1, uniform n = 1024: SCALAR
+1.32, SIMD 0.62; SIMD was slower than JS in all 15 uniform / nan10 / constant cells (0.48-0.87, two of them no-verdict)
+and faster only on m3killer (1.24-1.45, n = 4096 no-verdict). Run 2 (added after reading run 1, so post hoc), uniform n
+= 1024: SCALAR 1.31, SEL 1.51 (medians JS 3940 ns, SCALAR 3032 ns, SEL 2658 ns); SEL 1.30-1.76 on uniform and nan10,
+0.90-1.12 on constant (one no-verdict cell). SCALAR over all cells, no-verdict ones included: 1.13-1.58 (run 1) and
+1.01-1.55 (run 2) on uniform and nan10, 1.50-2.33 on m3killer (run 1 only), but below 1 in every constant cell,
+0.80-0.98 (run 1) and 0.80-0.97 (run 2). The gate's 1.25 threshold judged SIMD (run 1: 3 PASS, 13 FAIL, 3 no-verdict)
+and SEL (run 2: 10 PASS, 4 FAIL, all on constant, 1 no-verdict), never SCALAR. Mechanism of the SIMD loss: the emitted
+loop calls fminf and fmaxf once per lane, 8 calls per NaN-free block of 4 samples (DETERMINISTIC, simd_dbg.s); SEL's
+loop is the same except that f32x4.pmin / pmax replace those calls, and on uniform and nan10 the loss is gone (a
+cross-run reading: SIMD and SEL were never timed in one run). Not run: torture or any allocation / GC measurement of the
+wasm path, other node versions, other engines, browsers, a SIMD kernel that keeps the sum and min / max sequential.
+Rule: read the emitted code before calling a SIMD kernel slow or fast, and a wasm kernel owes the same bit-exact parity
+as a JS one, so the split sum and min / max of SIMD and SEL are out under #63 whatever their speed; it bears on laws 3,
+7, 9, 10, 11 and 13. Evidence: 1492a04; `.handoff/zig-wasm/` (kernels/, harness/, logs/gate.log, logs/gate2.log,
+logs/parity2.log) (local, untracked).
 
 ---
 

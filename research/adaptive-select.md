@@ -1,7 +1,8 @@
 # Adaptive quickselect for p01 / p99 (research note, 2026-12-13)
 
-Status: RESEARCH. Nothing is implemented; StatsMath.js is unchanged (1.0.6, sha256 4c7f828a). Maintainer, in chat,
-2026-12-13: "In the future it's worth implementing". Open work: ROADMAP section 1, item 11.
+Status: DECLINED 2026-12-22 (Q-AQ8 (a); LEDGER #65). Nothing is implemented; StatsMath.js is unchanged (1.0.6, sha256
+4c7f828a). Maintainer, in chat, 2026-12-13: "In the future it's worth implementing". ROADMAP section 1, item 11 has the
+whole record; "Runs 2 and 3" below has the short form. The sections after it describe the first pass (2026-12-13).
 
 Source of the idea: Andrei Alexandrescu, "Fast Deterministic Selection" (SEA 2017, arXiv:1606.00484). All code here is
 our own, written from the published method. Host for every number: Apple M4 Pro, node v26.8.2.
@@ -12,9 +13,29 @@ our own, written from the published method. Host for every number: Apple M4 Pro,
   by the shipped guarded select on the small rest, reads about 20% fewer elements on uniform and frametime data at
   n = 4096 and allocates nothing.
 - On uniform data that keeps changing, compute() ran 2.4 to 2.5 times faster with it (one probe run, n = 1024 and 4096).
-- There is NO timing verdict. The pre-registered timing run was VOID because of a defect in its own harness.
-- The current benchmark times one window over and over. In the probe below that made the shipped select
-  look 3.3 / 2.7 times faster on uniform data at n = 1024 / 4096 than it is on changing data, and 1.2 times at n = 64.
+- The first pre-registered timing run was VOID because of a defect in its own harness. Runs 2 and 3 (below) gave
+  verdicts: the final form, TAIL4, is declined.
+- The current benchmark times one window over and over. In the probe below that made the shipped select look 3.3 / 2.7
+  times faster on uniform data at n = 1024 / 4096 than it is on changing data, and 1.2 times at n = 64 (run 2 later
+  found 4.0 times at n = 64: .handoff/aqs/run2/RESULTS-run2.md F-4, local, untracked).
+
+## Runs 2 and 3 (2026-12-15 / 22), and why it is declined
+
+Each run: one pre-registered `--strict` run, K = 15 rounds, node v26.8.2, rules fixed before the data (STATISTICAL).
+- Run 2 (VALID, 82 of 96 cells judged): TAIL3 (the step from 512 samples up, ranks within 1/6 of an end, every second
+  element sampled) ADVANCE; TAIL2 and AQ DECLINE. compute() at n = 512 to 4096: uniform 0.39 to 0.41 of 1.0.6's time.
+- Final form (untimed): the bound 1/6 read up to 30% more elements than the shipped select at its edge, so the bound
+  became 1/16 (TAIL4), chosen by a rule written before the counts; 168 of 168 new cells read fewer elements. Correct
+  and 0 B/op on node 18 to 27 (macOS; 22 to 27 on Linux arm64).
+- Run 3 (VALID, 212 of 216 cells judged; lanes compute(), quantile(0.5), quantile(0.95)): TAIL4 DECLINE with the step
+  from 512, 256 and 128 samples alike. All three are slower on quantile(0.95) over a noisy ramp: 1.19 to 1.21 at
+  n = 1024 and 1.30 to 1.32 at 4096, slower in 15 of 15 rounds at 4096. The cause was not looked at. compute() on the
+  same windows is faster (0.82 to 0.93).
+- Reported only: on node v24.22.3, compute() at n = 64 (where the step never runs) read 3.5% to 13% slower in 23 of 36
+  cells. INFERRED: the loss traced (untimed) on node 24 in the final form, `_partition` out of the caller's inlined
+  loop; its cause is OPEN (`_calcQuantile` grows from 209 to 228 bytecodes, but a build cut to 123 lost it too).
+- What it would have given: compute() 2.4 to 3.5 times faster on random data from n = 128 up, quantile(0.95) 1.4 to
+  1.8 times. Run 2 timed p01, p99 and p50 only; the loss sat at p95.
 
 ## Why this is a new mechanism (ledger #4, #5)
 
@@ -166,9 +187,10 @@ n = 4096, but 1.14 to 1.18 on uniform at n <= 1024, and compute() on reverse 1.4
 
 ## Not known
 
-- A judged timing. Any node version other than v26.8.2, any browser.
-- The bytecode sizes of the new methods and their effect on inlining (#24).
-- Why quantile(0.5) at n = 64 gets slower.
+- (Written 2026-12-13. Since then runs 2 and 3 gave judged timings, the bytecode sizes and the inlining were traced, and
+  the quantile(0.5) loss at n = 64 was traced to inlining (INFERRED); see `.handoff/aqs/run2/RESULTS-run2.md` F-2 / F-3,
+  local, untracked.) Any browser; any timing on a node version other than v26.8.2, except the reported node 24 part.
+- Why quantile(0.95) on a noisy ramp is slower with the step (run 3).
 - How it compares with Floyd-Rivest on changing data: #5's ratios come from repeated windows.
 
 ## Evidence (local, untracked)

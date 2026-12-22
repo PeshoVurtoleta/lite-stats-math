@@ -95,7 +95,8 @@ note of this file).
 
 Family A1 -- partition and selection schemes (#1 to #5). Family A2 -- worst-case guards (#6 to #8). Family A3 -- the
 pivot boost (#9). Family A4 -- code changes declined or documented only, and leads not taken (#10 to #13). Family A5 --
-the accumulator split of compute() (#63). Family A6 -- the wasm port of compute() (#64).
+the accumulator split of compute() (#63). Family A6 -- the wasm port of compute() (#64). Family A7 -- the adaptive
+select for p01 / p99 (#65).
 
 **#1 Round 2: the 3-way Dutch-National-Flag partition (NEW) declined; Hoare wins.** On n = 4096 (PRELIMINARY: one
 host, quiet-lock QUIET, K = 9 interleaved rounds, median ns per op: copy the window, select p01, then p99), NEW was
@@ -302,6 +303,29 @@ Rule: read the emitted code before calling a SIMD kernel slow or fast, and a was
 as a JS one, so the split sum and min / max of SIMD and SEL are out under #63 whatever their speed; it bears on laws 3,
 7, 9, 10, 11 and 13. Evidence: 1492a04; `.handoff/zig-wasm/` (kernels/, harness/, logs/gate.log, logs/gate2.log,
 logs/parity2.log) (local, untracked).
+
+---
+
+**#65 aqs: the adaptive select for p01 / p99 declined (DECLINED, Q-AQ8 (a)).** Tried (ROADMAP item 11): one step before
+the shipped guarded select, for a rank near either end, that takes the median of small-group minima (or maxima) as the
+pivot (Alexandrescu, SEA 2017); final form TAIL4 = the step from 512 samples up, ranks within 1/16 of an end, every
+second element sampled (sha256 475cc2c4), against StatsMath.js 4c7f828a (1.0.6). Correct (G1, 163,901 selections, 0
+failures) and 0 B/op on node 18 to 27 (DETERMINISTIC). Three pre-registered `--strict` timing runs, K = 15, node
+v26.8.2, one host, each QUIET at start (STATISTICAL): run 1 VOID (#66); run 2 (2026-12-15, VALID) ADVANCE for TAIL3
+(bound 1/6), whose bound then read up to 30% more elements than the shipped select at its edge, hence TAIL4; run 3
+(2026-12-22, VALID, 212 of 216 cells judged, host QUIET at start, load1 2.30, baseline 1.34) DECLINE for TAIL4 with the
+step from 512, 256 and 128 samples. What stops all three: quantile(0.95) on a noisy ramp, 1.19 to 1.21 at n = 1024 and
+1.30 to 1.32 at 4096 (slower in 15 of 15 rounds at 4096), on a lane run 2 never timed; mechanism OPEN (not looked at).
+REPORTED, deciding nothing: on node v24.22.3 compute() at n = 64, where the step never runs, read 3.5% to 13% slower in
+23 of 36 cells. INFERRED: the loss traced (untimed) on node 24 in the final form, `_partition` out of the caller's
+inlined loop (1.0.6 5 of 5 inlined, TAIL4 0 of 5); its cause is OPEN: `_calcQuantile` grows from 209 to 228 bytecodes,
+but TAIL5, cut to 123, lost it too. Not adopted, though compute() read 2.4 to 3.5 times faster on random data from n =
+128 up. Rule: before a release question, time every rank a change reaches (here p05 / p95, not only p01 / p99 / p50) and
+the node versions it ships to; reopening needs a new mechanism for the noisy-ramp quantile(0.95) loss and for the node
+24 small-window loss. It bears on laws 6, 8 and 9. Ruling: Q-AQ8 (a), maintainer, in chat, 2026-12-22 ("Close and record
+it"); the runs on Q-AQ3 (a), Q-AQ2 (a), Q-AQ7 (a), 2026-12-15. Evidence: 5ed9163; ROADMAP section 1, item 11;
+research/adaptive-select.md; `.handoff/PROPOSAL-aqs.md`, `.handoff/aqs/run2/RESULTS-run2.md`,
+`.handoff/aqs/run3/RESULTS-run3.md` (local, untracked).
 
 ---
 
@@ -678,6 +702,29 @@ compare only like with like (law 6, bytes in a hot body; law 13, numbers labelle
 DETERMINISTIC (bytecode counts, node v26.8.2; r1 host QUIET, load1 1.14, REVIEW-cap-r1.md :41). Evidence: a24cca4;
 #22, #24, #57; `.handoff/archive/1.0.5/cap/evidence/review-r1/`, `.handoff/archive/1.0.4/research/item7/` and
 `.handoff/archive/1.0.4/evidence/g1-b1/head/` (local, untracked).
+
+---
+
+**#66 aqs run 1: a harness that runs the control's module on another element kind times a different program.** The
+harness built its worst-case window with CTL's own module, on object arrays, before timing CTL on Float32 windows; CTL
+then read 2.2 to 7.0 times its byte-identical twin at n <= 4096 (0 of 104 cells judged, run VOID; 0.97 to 1.02 at n =
+65536, where that window is not built). CONFIRMED in run 2's smoke (2026-12-15): repeating the defect on purpose
+(POISON) was a KILL in 84 of 84 judged cells. Rule: windows come from files written by another process, a timed process
+imports one build only, and the harness carries its own must-fail control; it bears on laws 3 and 7. Tier: STATISTICAL
+(one host, node v26.8.2, host QUIET at start). Evidence: ROADMAP section 1, item 11; `.handoff/aqs/RESULTS.md`,
+`.handoff/aqs/run2/` (local, untracked); memory note timing-harness-traps-aqs (local).
+
+---
+
+**#67 aqs: one window timed over and over flatters a select on random data (REPORTED).** Shipped build, uniform,
+compute(): 282 / 1989 / 3972 / 30598 ns at n = 64 / 512 / 1024 / 4096 with 16 windows in rotation (run 1) against 917 /
+5928 / 11440 / 42909 with 2^20 samples in rotation (run 2); the two runs also differ in batch length. A one-window probe
+read 3.3 / 2.7 times faster than changing windows at n = 1024 / 4096. INFERRED cause (no counter data): the branch
+predictor learns a window it sees again and again. Rule: size the rotation of random windows in SAMPLES, not windows,
+and read any random-data speed cell timed on a repeated window as a repeated-window number; it bears on law 13 and on
+D1's re-bench (ROADMAP section 3). Tier: REPORTED (one `--strict` run each, host QUIET at start, node v26.8.2).
+Evidence: research/adaptive-select.md ("The repeated-window bias"); `.handoff/aqs/run2/RESULTS-run2.md` F-4 (local,
+untracked).
 
 ---
 

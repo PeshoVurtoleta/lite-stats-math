@@ -1,7 +1,8 @@
 # lite-stats-math -- ROADMAP
 
 Created 2026-12-04 (from the LiteUtils main session, on the maintainer's request) to hold the quickselect item
-below. Not shipped (package.json `files` is an explicit list without it). Current release: 1.0.6 (826fe2e, published 2026-12-10 on the maintainer's word; adds test/zero-sign.test.mjs, no source change). Earlier: 1.0.5 (ea83404, 2026-12-10; capacity refusal above 2^31, see CHANGELOG), 1.0.4 (ccaecbd, published 2026-12-08; it ships the item 7 guard), 1.0.3 (bc73d75, published 2026-12-06; fix commit 86b5d39); rulings R10-R15, D1 and Q1 in section 3. Item 7 (worst-case guard): RULED 2026-12-07, implemented 2026-12-07 (planned in .handoff/archive/1.0.4/PLAN-1.0.4-item7.md; code + tests a24cca4, docs c4be592; the bench control, the bench self-check change and bench/release-check.mjs are the 1.0.4 cycle's bench unit); Q7-12 RULED 2026-12-08 (third waiver: the release check reports saw2 and tri2 at n = 1024 and no longer gates them); R1 (the ONE release-gating run of bench/release-check.mjs) ran once on 2026-12-08, "VERDICT: PASS (exit 0)": 65 of the 84 gated rows judged and none of them flagged, 19 demoted as noisy and not judged ("R1 result" below); README / CHANGELOG state the result (9bd2b54; the A11 (4) doc step); released as 1.0.4 (ccaecbd, published 2026-12-08 on the maintainer's word); item 7 is CLOSED for 1.0.4 (section 1, "Item 7 research (2026-12-06 / 07)"). Item 10 (pivot boost; section 1, unit plan item 10): research rung R8 RAN 2026-12-08 (no boost form is ready for a planner); Q10-1 .. Q10-3 RULED 2026-12-08, all (a): held for one cause rung, R9 (research only); R9a (the cost half of R9) RAN 2026-12-08 (no form clean on both lanes; cause of the compute() cost NOT FOUND); Q10-5 RULED 2026-12-09, (b): one more rung, R9c, the size threshold (research only); R9c RAN 2026-12-09 (threshold on compute(): added `_quickSelect` size is free up to 201 bytecodes and costs at 213; on quantile(0.5) no column clean); Q10-6 RULED 2026-12-09, (a): R9b as rewritten (the size gate first, then the q50 instrument, then ONE strict run; research only); R9b RAN 2026-12-09 (no form at or under 201 bytecodes clean on both lanes: all five timed forms CLEAN on compute(), KILL on quantile(0.5)); Q10-7 RULED 2026-12-09, (a): item 10 DECLINED (closed; no planner pass, no source edit). F1 of the item 7 qa (D2 in section 1) RULED Q-MW1 (a) 2026-12-10 and fixed (the cap unit, 39c3418, shipped with its docs in 1.0.5, maintainer ruling 2026-12-10 "Wait for the cap (Recommended)"). Open, none scheduled: item 11, the adaptive select for p01 / p99 (new 2026-12-13; section 1, research/adaptive-select.md); D1's deferred re-bench, retargeted 2026-12-10 to the current shipped build (section 3; section 1, item 8; changing windows proposed, not ruled, see item 11). Q1's F1 / F2 doc sentences shipped in CHANGELOG [1.0.5] (32cffa7; section 3), and README / CHANGELOG [1.0.5] state that hump / valley / sawtooth windows keep 1.0.3's read cost (32cffa7). No unit-plan item of section 1 is in progress.
+below. Not shipped (package.json `files` is an explicit list without it). Current release: 1.0.6 (826fe2e, published 2026-12-10 on the maintainer's word; adds test/zero-sign.test.mjs, no source change). Earlier: 1.0.5 (ea83404, 2026-12-10; capacity refusal above 2^31, see CHANGELOG), 1.0.4 (ccaecbd, published 2026-12-08; it ships the item 7 guard), 1.0.3 (bc73d75, published 2026-12-06; fix commit 86b5d39); rulings R10-R15, D1 and Q1 in section 3. Item 7 (worst-case guard): RULED 2026-12-07, implemented 2026-12-07 (planned in .handoff/archive/1.0.4/PLAN-1.0.4-item7.md; code + tests a24cca4, docs c4be592; the bench control, the bench self-check change and bench/release-check.mjs are the 1.0.4 cycle's bench unit); Q7-12 RULED 2026-12-08 (third waiver: the release check reports saw2 and tri2 at n = 1024 and no longer gates them); R1 (the ONE release-gating run of bench/release-check.mjs) ran once on 2026-12-08, "VERDICT: PASS (exit 0)": 65 of the 84 gated rows judged and none of them flagged, 19 demoted as noisy and not judged ("R1 result" below); README / CHANGELOG state the result (9bd2b54; the A11 (4) doc step); released as 1.0.4 (ccaecbd, published 2026-12-08 on the maintainer's word); item 7 is CLOSED for 1.0.4 (section 1, "Item 7 research (2026-12-06 / 07)"). Item 10 (pivot boost; section 1, unit plan item 10): research rung R8 RAN 2026-12-08 (no boost form is ready for a planner); Q10-1 .. Q10-3 RULED 2026-12-08, all (a): held for one cause rung, R9 (research only); R9a (the cost half of R9) RAN 2026-12-08 (no form clean on both lanes; cause of the compute() cost NOT FOUND); Q10-5 RULED 2026-12-09, (b): one more rung, R9c, the size threshold (research only); R9c RAN 2026-12-09 (threshold on compute(): added `_quickSelect` size is free up to 201 bytecodes and costs at 213; on quantile(0.5) no column clean); Q10-6 RULED 2026-12-09, (a): R9b as rewritten (the size gate first, then the q50 instrument, then ONE strict run; research only); R9b RAN 2026-12-09 (no form at or under 201 bytecodes clean on both lanes: all five timed forms CLEAN on compute(), KILL on quantile(0.5)); Q10-7 RULED 2026-12-09, (a): item 10 DECLINED (closed; no planner pass, no source edit). F1 of the item 7 qa (D2 in section 1) RULED Q-MW1 (a) 2026-12-10 and fixed (the cap unit, 39c3418, shipped with its docs in 1.0.5, maintainer ruling 2026-12-10 "Wait for the cap (Recommended)"). Item 11 (adaptive select for p01 / p99; section 1, research/adaptive-select.md): three timing runs, DECLINED 2026-12-22 (Q-AQ8 (a);
+LEDGER #65). Open, none scheduled: D1's deferred re-bench, retargeted 2026-12-10 to the current shipped build (section 3; section 1, item 8; changing windows proposed, not ruled, see item 11). Q1's F1 / F2 doc sentences shipped in CHANGELOG [1.0.5] (32cffa7; section 3), and README / CHANGELOG [1.0.5] state that hump / valley / sawtooth windows keep 1.0.3's read cost (32cffa7). No unit-plan item of section 1 is in progress.
 
 ## 1. Quickselect: fix the O(n^2) duplicate case (shipped in 1.0.2)
 
@@ -398,21 +399,36 @@ Claims that do NOT hold:
    edit; StatsMath.js is unchanged by item 10. The research stays on disk under .handoff/archive/item10/research/item10/ (moved 2026-12-10)
    (gitignored). This docs unit is the "one docs unit" the ruling names.
 
-11. Adaptive select for p01 / p99 (new 2026-12-13; OPEN, not scheduled). Maintainer, in chat, 2026-12-13: "In the future
-   it's worth implementing". One step takes the median of small-group minima (or maxima) as the pivot, so it lands next
-   to the target rank, then the shipped guarded select finishes the small rest (Alexandrescu, SEA 2017; form TAIL2 in
-   research/adaptive-select.md, with its code). Measured 2026-12-13, node v26.8.2, research only, no source edit:
-   81,358 selections correct, 0 B/op, 4.22 element reads per element against 5.19 for p01 + p99 on uniform at n = 4096
-   (DETERMINISTIC); compute() 2.5x / 2.4x faster at n = 1024 / 4096 on uniform data that keeps changing (one probe run,
-   REPORTED). NO timing verdict: the pre-registered run was VOID (harness defect). Before a planner pass:
-   a. Repair the harness (build the worst-case window from a separate copy of the module; at least 256 distinct
-      windows per random dataset at n <= 4096, a floor not shown to be enough). The second timing run is the
-      maintainer's call.
-   b. Keep the shipped select for small windows: at n = 64 several shapes read 7% to 36% slower (post hoc). That
-      alone does not remove every loss: a sawtooth with the group-sized period also reads 12% / 14% / 33% slower at
-      n = 512 / 1024 / 65536 (post hoc).
-   c. Explain why quantile(0.5) at n = 64 read 4% to 20% slower while running the shipped select.
-   d. Record the bytecode sizes and the inlining (#24), and run more than one node version (#57).
+11. Adaptive select for p01 / p99 (new 2026-12-13; DECLINED 2026-12-22, Q-AQ8 (a), maintainer in chat: "Close and record
+   it"). Maintainer, in chat, 2026-12-13: "In the future it's worth implementing". One step takes the median of
+   small-group minima (or maxima) as the pivot, so it lands next to the target rank, then the shipped guarded select
+   finishes the small rest (Alexandrescu, SEA 2017; research/adaptive-select.md). Research only, no source edit;
+   StatsMath.js 4c7f828a (1.0.6). Each timing run was ONE pre-registered `--strict` run, K = 15 rounds, node v26.8.2,
+   one host.
+   - Run 1 (2026-12-13): VOID, a harness defect (the control's module ran on object arrays before it was timed; LEDGER
+     #66).
+   - Run 2 (2026-12-15, VALID, 82 of 96 cells at n <= 4096 judged; lanes compute() and quantile(0.5)): TAIL3 ADVANCE,
+     TAIL2 and AQ DECLINE. TAIL3 = the step from 512 samples up, for ranks within 1/6 of an end, sampling every second
+     element. compute(): uniform 0.39 to 0.41, frametime 0.36 to 0.38 of 1.0.6's time at n = 512 to 4096, level at
+     n = 64. STATISTICAL.
+   - Final form, untimed (2026-12-15): the bound 1/6 read up to 30% more elements than the shipped select at its edge;
+     a rule written before the counts chose 1/16 (TAIL4), which read fewer elements in 168 of 168 new cells
+     (DETERMINISTIC). TAIL4 is correct and allocates 0 B/op on node 18 to 27 (macOS; node 22 to 27 on Linux arm64 in
+     a VM). A release would have had to change two repo gates: the guard golden (the scratchpad is left in another
+     order; no value changes) and torture's warm-up (a one-off 7 to 8 KB allocation).
+   - Run 3 (2026-12-22, VALID, 212 of 216 cells at n <= 4096 judged; lanes compute(), quantile(0.5), quantile(0.95);
+     n = 64 to 65536): TAIL4 DECLINE with the step from 512, 256 and from 128 samples alike, so no cutoff qualifies
+     (Q-AQ2 (a)). All three are slower on quantile(0.95) over a noisy ramp, 1.19 to 1.21 times 1.0.6's time at
+     n = 1024 and 1.30 to 1.32 at 4096 (slower in 15 of 15 rounds at 4096; cause not looked at); each also has
+     smaller losses of its own. What it would have given: compute() 2.4 to 3.5 times faster on random data from the
+     cutoff up (n = 128 to 4096), quantile(0.95) 1.4 to 1.8 times. STATISTICAL.
+   Reported, deciding nothing: run 2's quantile(0.5) loss on constant and nearly constant windows at n = 4096 (1.08,
+   not judged) read 0.98 to 1.00 in run 3. On node v24.22.3 (a REPORTED part of run 3) compute() at n = 64, where the
+   step never runs, read 3.5% to 13% slower in 23 of 36 cells. INFERRED: the loss traced (untimed) on node 24 in the
+   final form, `_partition` out of the caller's inlined loop (1.0.6 5 of 5 inlined, TAIL4 0 of 5); its cause is OPEN:
+   `_calcQuantile` grows from 209 to 228 bytecodes, but TAIL5, cut to 123, lost it too.
+   Reopening needs a new mechanism for the noisy-ramp quantile(0.95) loss and for that small-window loss (LEDGER #65).
+   Evidence: .handoff/aqs/ (run2/, final/, run3/ with RESULTS-run3.md) and .handoff/PROPOSAL-aqs.md (local, untracked).
    Finding that stands alone: bench/bench.mjs times one window again and again, and the shipped select reads 3251 ns
    on a repeated uniform window against 10814 ns on changing ones (n = 1024; 16847 against 46222 at 4096). Proposed,
    not ruled: D1's re-bench (item 8; section 3) uses changing windows. The README speed cells for random data describe
@@ -592,7 +608,7 @@ item 10 above. R9a ran on 2026-12-08 and Q10-5 is ruled (b) (item 10 above). R9c
 (a) (item 10 above). R9b ran on 2026-12-09 and Q10-7 is ruled (a): item 10 is DECLINED (item 10 above). Next now:
 nothing scheduled. F1 of the item 7 qa (`_partition`'s `mid = (left + right) >>> 1` wraps for a window of at least
 2^31 + 2 samples; D2 above) is RULED Q-MW1 (a) and fixed, shipped in 1.0.5 (39c3418).
-Open and not scheduled: item 11 (adaptive select for p01 / p99, new 2026-12-13); D1's deferred re-bench, retargeted 2026-12-10 to the current shipped build (section 3; item 8).
+Item 11 (adaptive select for p01 / p99) is DECLINED 2026-12-22 (Q-AQ8 (a)). Open and not scheduled: D1's deferred re-bench, retargeted 2026-12-10 to the current shipped build (section 3; item 8).
 Q1's F1 / F2 doc sentences shipped in CHANGELOG [1.0.5] (written 2026-12-10, 32cffa7; section 3); README / CHANGELOG
 [1.0.5] also state that hump / valley / sawtooth windows keep 1.0.3's read cost (32cffa7). The Open list above
 (research notes of item 7) is unchanged.
